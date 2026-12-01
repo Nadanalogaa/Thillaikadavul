@@ -7657,6 +7657,61 @@ Please review and approve this registration in the admin panel.`;
         return null;
     };
 
+    // The academy's weekly timetable from the batch allocations: one block per
+    // batch per weekday slot, with the teacher, studio and student count, and
+    // the clashes (a teacher in two batches at once; a studio double-booked).
+    app.get('/api/admin/timetable', ensureAdmin, async (req, res) => {
+        try {
+            const batches = await batchRowsWhere('true', []);
+            const DAY_ORDER = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+            const dayName = (d) => { const x = String(d || '').trim().toLowerCase(); return DAY_ORDER.find(n => n.toLowerCase().startsWith(x.slice(0, 3))) || null; };
+            const mins = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+            const blocks = [];
+            for (const b of batches) {
+                for (const sl of batchSlots(b)) {
+                    const day = dayName(sl.day);
+                    if (!day) continue;
+                    blocks.push({
+                        batch_id: Number(b.id), batch_name: b.batch_name, course_name: b.course_name || null,
+                        teacher_id: b.teacher_id ? Number(b.teacher_id) : null, teacher_name: b.teacher_name || null,
+                        location_id: b.location_id ? Number(b.location_id) : null, location_name: b.location_name || null,
+                        studio: b.studio || null, mode: b.mode || null, day, day_index: DAY_ORDER.indexOf(day),
+                        start_time: hhmm(sl.start_time), end_time: hhmm(sl.end_time),
+                        students: Array.isArray(b.student_ids) ? b.student_ids.length : 0,
+                    });
+                }
+            }
+            blocks.sort((a, b) => a.day_index - b.day_index || (mins(a.start_time) || 0) - (mins(b.start_time) || 0) || a.batch_name.localeCompare(b.batch_name));
+            // Clashes: same day, overlapping times, same teacher or same studio.
+            const clashes = [];
+            const overlap = (a, b) => { const as = mins(a.start_time), ae = mins(a.end_time), bs = mins(b.start_time), be = mins(b.end_time);
+                return as != null && ae != null && bs != null && be != null && as < be && bs < ae; };
+            for (let i = 0; i < blocks.length; i++) for (let j = i + 1; j < blocks.length; j++) {
+                const a = blocks[i], b = blocks[j];
+                if (a.day !== b.day || a.batch_id === b.batch_id || !overlap(a, b)) continue;
+                if (a.teacher_id && a.teacher_id === b.teacher_id) clashes.push({ type: 'teacher', who: a.teacher_name, day: a.day, a, b });
+                if (a.studio && a.location_id === b.location_id && String(a.studio).trim().toLowerCase() === String(b.studio).trim().toLowerCase()
+                    && String(a.mode || '').toLowerCase() !== 'online' && String(b.mode || '').toLowerCase() !== 'online') {
+                    clashes.push({ type: 'studio', who: [a.location_name, a.studio].filter(Boolean).join(' · '), day: a.day, a, b });
+                }
+            }
+            const clashKeys = new Set(clashes.flatMap(c => [`${c.a.batch_id}:${c.a.day}:${c.a.start_time}`, `${c.b.batch_id}:${c.b.day}:${c.b.start_time}`]));
+            for (const bl of blocks) bl.clash = clashKeys.has(`${bl.batch_id}:${bl.day}:${bl.start_time}`);
+            const uniq = (list, key) => [...new Map(list.filter(x => x[key]).map(x => [x[key], x])).values()];
+            res.json({
+                days: DAY_ORDER,
+                blocks,
+                clashes,
+                teachers: uniq(blocks.map(b => ({ id: b.teacher_id, name: b.teacher_name })), 'id').sort((a, b) => String(a.name).localeCompare(String(b.name))),
+                locations: uniq(blocks.map(b => ({ id: b.location_id, name: b.location_name })), 'id').sort((a, b) => String(a.name).localeCompare(String(b.name))),
+                unscheduled: batches.filter(b => !batchSlots(b).some(sl => dayName(sl.day))).map(b => ({ batch_id: Number(b.id), batch_name: b.batch_name, teacher_name: b.teacher_name || null })),
+            });
+        } catch (error) {
+            console.error('Error building timetable:', error);
+            res.status(500).json({ message: 'Server error building the timetable.' });
+        }
+    });
+
     // Family home: per child — next class, this week, attendance, the last
     // class note, birthday — plus exams, events and notices for the family.
     app.get('/api/home/summary', ensureAuthenticated, async (req, res) => {

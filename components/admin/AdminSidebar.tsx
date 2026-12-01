@@ -21,6 +21,7 @@ const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose }) => {
         { name: 'Students', path: '/admin/students', icon: UsersIcon },
         { name: 'Teachers', path: '/admin/teachers', icon: UsersIcon },
         { name: 'Batches', path: '/admin/batches', icon: BatchesIcon },
+        { name: 'Timetable', path: '/admin/timetable', icon: CalendarIcon },
         { name: 'Attendance', path: '/admin/attendance', icon: CalendarIcon },
         { name: 'Leave requests', path: '/admin/leave-requests', icon: CalendarIcon },
         { name: 'Courses', path: '/admin/courses', icon: BookIcon },
@@ -63,7 +64,7 @@ const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose }) => {
     `;
 
     return (
-        <aside className={sidebarClasses}>
+        <aside className={`${sidebarClasses} print:hidden`}>
             {/* Sidebar Header - Compact */}
             <div className={`flex items-center justify-between px-3 py-3 border-b ${theme === 'dark' ? 'border-gray-700' : 'border-gray-200'}`}>
                 <div className="flex items-center space-x-2">
