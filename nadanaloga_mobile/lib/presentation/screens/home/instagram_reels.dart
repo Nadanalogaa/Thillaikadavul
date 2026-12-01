@@ -8,6 +8,8 @@ import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_text_styles.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/utils/app_link_opener_stub.dart'
+    if (dart.library.js_interop) '../../../core/utils/app_link_opener_web.dart';
 
 /// The academy's latest Instagram reels, pulled hourly by the server from
 /// nadanaloga_chennai. Reels play inside the app; "Open in Instagram" and
@@ -73,6 +75,18 @@ class InstagramFeed {
       return null;
     }
   }
+}
+
+/// Follow: on the iPhone web app open the Instagram app itself (no pop-up
+/// browser sheet to close); elsewhere the normal profile link.
+Future<void> _openProfile(BuildContext context, String profileUrl) async {
+  if (kIsWeb && isIosWeb) {
+    final m = RegExp(r'instagram\.com/([A-Za-z0-9._]+)').firstMatch(profileUrl);
+    final user = m?.group(1) ?? 'nadanaloga_chennai';
+    await openAppLinkWithFallback('instagram://user?username=$user', profileUrl);
+    return;
+  }
+  await _open(context, profileUrl);
 }
 
 Future<void> _open(BuildContext context, String url) async {
@@ -191,7 +205,7 @@ class _FollowButton extends StatelessWidget {
     return SizedBox(
       height: 30,
       child: FilledButton.icon(
-        onPressed: () => _open(context, profileUrl),
+        onPressed: () => _openProfile(context, profileUrl),
         icon: const Icon(Icons.person_add_alt_1_rounded, size: 15),
         label: const Text('Follow'),
         style: FilledButton.styleFrom(
