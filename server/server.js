@@ -2406,6 +2406,21 @@ async function startServer() {
             if (String(userData.role || '').trim().toLowerCase() === 'admin' && req.session?.user?.is_super_admin !== true) {
                 return res.status(403).json({ message: 'Admin accounts are created by the super admin only.' });
             }
+            // A family registering itself (app or website) with a phone number the
+            // academy already has: that is an existing family, not a new one —
+            // send them to sign in instead of making a duplicate student. The
+            // office (an admin session) may still add a sibling on the same number.
+            const selfPhone = String(userData.contact_number || userData.contactNumber || '').replace(/\D/g, '');
+            if (!isAdminUser(req) && selfPhone.length >= 7) {
+                const existing = (await pool.query(
+                    `SELECT id, COALESCE(display_name, name) AS name FROM users WHERE ${phoneMatchSql('$1')} AND is_deleted = false LIMIT 1`, [selfPhone])).rows[0];
+                if (existing) {
+                    return res.status(409).json({
+                        message: 'This phone number already has an account with Nadanaloga. Please sign in with your phone number (password nadanaloga123 if you have not changed it), or call the office to reset it.',
+                        existing_account: true,
+                    });
+                }
+            }
             
             const normalizedEmail = userData.email.toLowerCase();
             
