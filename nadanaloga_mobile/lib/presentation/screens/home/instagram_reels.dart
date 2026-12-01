@@ -1,6 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_text_styles.dart';
@@ -8,23 +10,27 @@ import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
 
 /// The academy's latest Instagram reels, pulled hourly by the server from
-/// nadanaloga_chennai. Tapping a reel opens it in Instagram (or the browser),
-/// so views and likes count on the academy's account.
+/// nadanaloga_chennai. Reels play inside the app; "Open in Instagram" and
+/// "Follow" jump to Instagram for likes, comments and following (no outside
+/// app can do those for the user).
 class InstagramReel {
   final String id;
   final String caption;
   final String permalink;
   final String? thumbUrl;
+  final String? videoUrl;
 
   const InstagramReel({
     required this.id,
     required this.caption,
     required this.permalink,
     this.thumbUrl,
+    this.videoUrl,
   });
 
   factory InstagramReel.fromJson(Map<String, dynamic> j) {
     final t = j['thumb_url']?.toString();
+    final v = j['video_url']?.toString();
     return InstagramReel(
       id: j['id'].toString(),
       caption: (j['caption'] ?? '').toString(),
@@ -32,6 +38,7 @@ class InstagramReel {
       thumbUrl: (t == null || t.isEmpty)
           ? null
           : (t.startsWith('http') ? t : '${ApiEndpoints.baseUrl}$t'),
+      videoUrl: (v == null || v.isEmpty) ? null : v,
     );
   }
 }
@@ -79,10 +86,17 @@ Future<void> _open(BuildContext context, String url) async {
   }
 }
 
+void _play(BuildContext context, InstagramFeed feed, int index) {
+  Navigator.of(context).push(MaterialPageRoute(
+    builder: (_) => InstagramReelPlayerScreen(feed: feed, initialIndex: index),
+  ));
+}
+
+const _instaPink = Color(0xFFDD2A7B);
 const _instaGradient = LinearGradient(
   begin: Alignment.bottomLeft,
   end: Alignment.topRight,
-  colors: [Color(0xFFF58529), Color(0xFFDD2A7B), Color(0xFF8134AF)],
+  colors: [Color(0xFFF58529), _instaPink, Color(0xFF8134AF)],
 );
 
 class _InstaBadge extends StatelessWidget {
@@ -104,42 +118,45 @@ class _InstaBadge extends StatelessWidget {
   }
 }
 
+Widget _cover(InstagramReel reel, {BoxFit fit = BoxFit.cover}) {
+  final placeholder = Container(
+    decoration: const BoxDecoration(gradient: _instaGradient),
+    child: const Center(
+      child: Icon(Icons.movie_outlined, color: Colors.white70, size: 28),
+    ),
+  );
+  if (reel.thumbUrl == null) return placeholder;
+  return CachedNetworkImage(
+    imageUrl: reel.thumbUrl!,
+    fit: fit,
+    placeholder: (_, __) => Container(color: Colors.black12),
+    errorWidget: (_, __, ___) => placeholder,
+  );
+}
+
 /// One reel cover: 9:16 picture, a play mark, rounded corners.
 class _ReelTile extends StatelessWidget {
   final InstagramReel reel;
+  final VoidCallback onTap;
   final double radius;
 
-  const _ReelTile({required this.reel, this.radius = 12});
+  const _ReelTile({required this.reel, required this.onTap, this.radius = 12});
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = Container(
-      decoration: const BoxDecoration(gradient: _instaGradient),
-      child: const Center(
-        child: Icon(Icons.movie_outlined, color: Colors.white70, size: 28),
-      ),
-    );
     return Semantics(
       button: true,
-      label: reel.caption.isEmpty ? 'Instagram reel' : reel.caption,
+      label: reel.caption.isEmpty ? 'Play reel' : reel.caption,
       child: Material(
         color: AppColors.divider,
         borderRadius: BorderRadius.circular(radius),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => _open(context, reel.permalink),
+          onTap: onTap,
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (reel.thumbUrl == null)
-                placeholder
-              else
-                CachedNetworkImage(
-                  imageUrl: reel.thumbUrl!,
-                  fit: BoxFit.cover,
-                  placeholder: (_, __) => Container(color: AppColors.divider),
-                  errorWidget: (_, __, ___) => placeholder,
-                ),
+              _cover(reel),
               const DecoratedBox(
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
@@ -164,8 +181,34 @@ class _ReelTile extends StatelessWidget {
   }
 }
 
-/// Compact card for the top of the family home: a title row with "View all"
-/// and one sideways-scrolling row of the latest reels.
+class _FollowButton extends StatelessWidget {
+  final String profileUrl;
+  final bool onDark;
+  const _FollowButton({required this.profileUrl, this.onDark = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 30,
+      child: FilledButton.icon(
+        onPressed: () => _open(context, profileUrl),
+        icon: const Icon(Icons.person_add_alt_1_rounded, size: 15),
+        label: const Text('Follow'),
+        style: FilledButton.styleFrom(
+          backgroundColor: _instaPink,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          visualDensity: VisualDensity.compact,
+          side: onDark ? const BorderSide(color: Colors.white24) : null,
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact card for the top of the family home: a title row with Follow and
+/// "View all", and one sideways-scrolling row of the latest reels.
 class InstagramReelsStrip extends StatelessWidget {
   final InstagramFeed feed;
   const InstagramReelsStrip({super.key, required this.feed});
@@ -196,10 +239,12 @@ class InstagramReelsStrip extends StatelessWidget {
               const _InstaBadge(size: 20),
               const SizedBox(width: 8),
               Expanded(
-                child: Text('Latest from our Instagram',
+                child: Text('Our Instagram',
+                    overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.labelLarge
                         .copyWith(fontWeight: FontWeight.w600)),
               ),
+              _FollowButton(profileUrl: feed.profileUrl),
               TextButton(
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => InstagramReelsScreen(feed: feed))),
@@ -211,7 +256,7 @@ class InstagramReelsStrip extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           SizedBox(
             height: 124,
             child: ListView.separated(
@@ -221,7 +266,8 @@ class InstagramReelsStrip extends StatelessWidget {
               separatorBuilder: (_, __) => const SizedBox(width: 8),
               itemBuilder: (_, i) => SizedBox(
                 width: 70,
-                child: _ReelTile(reel: reels[i]),
+                child: _ReelTile(
+                    reel: reels[i], onTap: () => _play(context, feed, i)),
               ),
             ),
           ),
@@ -262,14 +308,7 @@ class InstagramReelsScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  FilledButton(
-                    onPressed: () => _open(context, feed.profileUrl),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: const Color(0xFFDD2A7B),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                    child: const Text('Follow'),
-                  ),
+                  _FollowButton(profileUrl: feed.profileUrl),
                 ],
               ),
             ),
@@ -284,11 +323,289 @@ class InstagramReelsScreen extends StatelessWidget {
                 childAspectRatio: 9 / 16,
               ),
               delegate: SliverChildBuilderDelegate(
-                (_, i) => _ReelTile(reel: feed.reels[i], radius: 8),
+                (_, i) => _ReelTile(
+                    reel: feed.reels[i],
+                    radius: 8,
+                    onTap: () => _play(context, feed, i)),
                 childCount: feed.reels.length,
               ),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Full-screen player: swipe up for the next reel, tap to pause, a sound
+/// switch, Follow at the top and "Open in Instagram" at the bottom.
+class InstagramReelPlayerScreen extends StatefulWidget {
+  final InstagramFeed feed;
+  final int initialIndex;
+
+  const InstagramReelPlayerScreen(
+      {super.key, required this.feed, this.initialIndex = 0});
+
+  @override
+  State<InstagramReelPlayerScreen> createState() =>
+      _InstagramReelPlayerScreenState();
+}
+
+class _InstagramReelPlayerScreenState extends State<InstagramReelPlayerScreen> {
+  late final PageController _pages =
+      PageController(initialPage: widget.initialIndex);
+  late int _current = widget.initialIndex;
+  // Browsers (iPhone Safari above all) only start a video by itself when it
+  // is muted; the app starts with sound.
+  bool _muted = kIsWeb;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reels = widget.feed.reels;
+    final reel = reels[_current];
+    final top = MediaQuery.of(context).padding.top;
+    final bottom = MediaQuery.of(context).padding.bottom;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          PageView.builder(
+            controller: _pages,
+            scrollDirection: Axis.vertical,
+            itemCount: reels.length,
+            onPageChanged: (i) => setState(() => _current = i),
+            itemBuilder: (_, i) => _ReelPage(
+              key: ValueKey(reels[i].id),
+              reel: reels[i],
+              active: i == _current,
+              muted: _muted,
+            ),
+          ),
+          // Top: back, account, Follow.
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: Container(
+              padding: EdgeInsets.fromLTRB(4, top + 4, 12, 16),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x99000000), Colors.transparent],
+                ),
+              ),
+              child: Row(
+                children: [
+                  IconButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    icon: const Icon(Icons.arrow_back, color: Colors.white),
+                    tooltip: 'Back',
+                  ),
+                  const _InstaBadge(size: 26),
+                  const SizedBox(width: 8),
+                  const Expanded(
+                    child: Text('nadanaloga_chennai',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14)),
+                  ),
+                  _FollowButton(
+                      profileUrl: widget.feed.profileUrl, onDark: true),
+                ],
+              ),
+            ),
+          ),
+          // Bottom: caption, Open in Instagram, sound.
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Container(
+              padding: EdgeInsets.fromLTRB(16, 32, 8, bottom + 16),
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.bottomCenter,
+                  end: Alignment.topCenter,
+                  colors: [Color(0xB3000000), Colors.transparent],
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (reel.caption.isNotEmpty)
+                          Text(reel.caption,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 13, height: 1.3)),
+                        const SizedBox(height: 10),
+                        OutlinedButton.icon(
+                          onPressed: () => _open(context, reel.permalink),
+                          icon: const Icon(Icons.open_in_new, size: 16),
+                          label: const Text('Open in Instagram'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Colors.white70),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => setState(() => _muted = !_muted),
+                    tooltip: _muted ? 'Sound on' : 'Sound off',
+                    icon: Icon(
+                        _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                        color: Colors.white,
+                        size: 28),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One reel in the player. Only the reel on screen holds a video; the others
+/// show their cover until swiped to, so memory and data stay low.
+class _ReelPage extends StatefulWidget {
+  final InstagramReel reel;
+  final bool active;
+  final bool muted;
+
+  const _ReelPage(
+      {super.key, required this.reel, required this.active, required this.muted});
+
+  @override
+  State<_ReelPage> createState() => _ReelPageState();
+}
+
+class _ReelPageState extends State<_ReelPage> {
+  VideoPlayerController? _video;
+  bool _failed = false;
+  bool _paused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _start();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReelPage old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !old.active) _start();
+    if (!widget.active && old.active) _stop();
+    if (widget.muted != old.muted) _video?.setVolume(widget.muted ? 0 : 1);
+  }
+
+  Future<void> _start() async {
+    final url = widget.reel.videoUrl;
+    if (url == null) {
+      setState(() => _failed = true);
+      return;
+    }
+    final c = VideoPlayerController.networkUrl(Uri.parse(url));
+    _video = c;
+    _failed = false;
+    _paused = false;
+    try {
+      await c.initialize();
+      if (!mounted || _video != c) return;
+      await c.setLooping(true);
+      await c.setVolume(widget.muted ? 0 : 1);
+      await c.play();
+      setState(() {});
+    } catch (e) {
+      debugPrint('[Reel] video failed: $e');
+      if (mounted && _video == c) setState(() => _failed = true);
+    }
+  }
+
+  void _stop() {
+    final c = _video;
+    _video = null;
+    c?.dispose();
+    if (mounted) setState(() {});
+  }
+
+  void _togglePause() {
+    final c = _video;
+    if (c == null || !c.value.isInitialized) return;
+    setState(() {
+      _paused = !_paused;
+      _paused ? c.pause() : c.play();
+    });
+  }
+
+  @override
+  void dispose() {
+    _video?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _video;
+    final ready = c != null && c.value.isInitialized;
+    return GestureDetector(
+      onTap: _togglePause,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (!ready) _cover(widget.reel),
+          if (ready)
+            FittedBox(
+              fit: BoxFit.cover,
+              clipBehavior: Clip.hardEdge,
+              child: SizedBox(
+                width: c.value.size.width,
+                height: c.value.size.height,
+                child: VideoPlayer(c),
+              ),
+            ),
+          if (widget.active && !ready && !_failed)
+            const Center(
+                child: CircularProgressIndicator(color: Colors.white)),
+          if (_failed)
+            Center(
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 40),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  "This reel can't play here. Tap Open in Instagram below to watch it.",
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: 13),
+                ),
+              ),
+            ),
+          if (ready && _paused)
+            const Center(
+              child: Icon(Icons.play_arrow_rounded,
+                  color: Colors.white70, size: 72),
+            ),
         ],
       ),
     );

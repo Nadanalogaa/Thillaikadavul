@@ -749,6 +749,9 @@ async function startServer() {
             } catch (error) {
                 console.error('[DB] ✗ Failed to create instagram_media:', error.message);
             }
+            // The reel's video file, played inside the app. Instagram's link
+            // expires after a few days; every hourly sync replaces it.
+            await client.query('ALTER TABLE instagram_media ADD COLUMN IF NOT EXISTS video_url TEXT').catch(() => {});
 
             // Small key/value store for things an admin sets once, such as the
             // app version families should be running.
@@ -6486,13 +6489,14 @@ Please review and approve this registration in the admin panel.`;
                 }
                 if (!have.has(m.id)) added++;
                 await pool.query(
-                    `INSERT INTO instagram_media (id, caption, permalink, media_type, product_type, posted_at, thumb, thumb_type, fetched_at)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+                    `INSERT INTO instagram_media (id, caption, permalink, media_type, product_type, posted_at, thumb, thumb_type, video_url, fetched_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
                      ON CONFLICT (id) DO UPDATE SET caption = EXCLUDED.caption, permalink = EXCLUDED.permalink,
                          media_type = EXCLUDED.media_type, product_type = EXCLUDED.product_type, posted_at = EXCLUDED.posted_at,
                          thumb = COALESCE(EXCLUDED.thumb, instagram_media.thumb), thumb_type = COALESCE(EXCLUDED.thumb_type, instagram_media.thumb_type),
-                         fetched_at = NOW()`,
-                    [m.id, m.caption || null, m.permalink || null, m.media_type || null, m.media_product_type || null, m.timestamp || null, thumb, thumbType]);
+                         video_url = EXCLUDED.video_url, fetched_at = NOW()`,
+                    [m.id, m.caption || null, m.permalink || null, m.media_type || null, m.media_product_type || null, m.timestamp || null, thumb, thumbType,
+                     m.media_type === 'VIDEO' ? (m.media_url || null) : null]);
             }
             // Reels deleted on Instagram leave the app too (only when the
             // account answered with a full first page, so a hiccup never wipes the list).
@@ -6517,6 +6521,7 @@ Please review and approve this registration in the admin panel.`;
         permalink: r.permalink,
         posted_at: r.posted_at,
         thumb_url: r.has_thumb ? `/api/instagram/thumb/${encodeURIComponent(r.id)}` : null,
+        video_url: r.video_url || null,
         hidden: r.hidden === true,
     });
 
@@ -6528,7 +6533,7 @@ Please review and approve this registration in the admin panel.`;
             if (String(settings.instagram_reels_enabled) === 'false') return res.json({ enabled: false, profile_url: INSTAGRAM_PROFILE_URL, reels: [] });
             const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 60, 1), 100);
             const rows = (await pool.query(
-                `SELECT id, caption, permalink, posted_at, hidden, thumb IS NOT NULL AS has_thumb FROM instagram_media
+                `SELECT id, caption, permalink, posted_at, hidden, video_url, thumb IS NOT NULL AS has_thumb FROM instagram_media
                   WHERE hidden = false ORDER BY posted_at DESC NULLS LAST LIMIT $1`, [limit])).rows;
             res.set('Cache-Control', 'public, max-age=300');
             res.json({ enabled: true, profile_url: INSTAGRAM_PROFILE_URL, reels: rows.map(reelRow) });
@@ -6556,7 +6561,7 @@ Please review and approve this registration in the admin panel.`;
         try {
             const settings = await readAppSettings({ instagram_reels_enabled: APP_VERSION_KEYS.instagram_reels_enabled });
             const rows = (await pool.query(
-                `SELECT id, caption, permalink, posted_at, hidden, thumb IS NOT NULL AS has_thumb FROM instagram_media
+                `SELECT id, caption, permalink, posted_at, hidden, video_url, thumb IS NOT NULL AS has_thumb FROM instagram_media
                   ORDER BY posted_at DESC NULLS LAST`)).rows;
             res.json({
                 enabled: String(settings.instagram_reels_enabled) !== 'false',
