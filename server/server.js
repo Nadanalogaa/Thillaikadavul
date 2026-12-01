@@ -7657,6 +7657,135 @@ Please review and approve this registration in the admin panel.`;
         return null;
     };
 
+    // Attendance overview for any period: classes expected from the batch
+    // timetable vs held / cancelled / not marked, attendance %, and the same
+    // per teacher, per batch and per student (the ones below the threshold).
+    // Excused marks (approved leave) count as neither present nor absent.
+    app.get('/api/attendance/overview', ensureAdmin, async (req, res) => {
+        try {
+            const { date: today, time: nowTime } = istNow();
+            const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || '')) ? String(req.query.from) : today.slice(0, 8) + '01';
+            let to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to || '')) ? String(req.query.to) : today;
+            if (to < from) to = from;
+            const spanDays = Math.round((new Date(`${to}T12:00:00`) - new Date(`${from}T12:00:00`)) / 86400000) + 1;
+            if (spanDays > 400) return res.status(400).json({ message: 'Choose a period of up to a year.' });
+            const threshold = Math.min(100, Math.max(1, Number(req.query.threshold) || 75));
+            const courseId = req.query.course_id ? Number(req.query.course_id) : null;
+            const locationId = req.query.location_id ? Number(req.query.location_id) : null;
+            const teacherId = req.query.teacher_id ? Number(req.query.teacher_id) : null;
+
+            let batches = await batchRowsWhere('true', []);
+            if (courseId) batches = batches.filter(b => Number(b.course_id) === courseId);
+            if (locationId) batches = batches.filter(b => Number(b.location_id) === locationId);
+            if (teacherId) batches = batches.filter(b => Number(b.teacher_id) === teacherId);
+            const ids = batches.map(b => Number(b.id));
+            const sessions = ids.length ? (await pool.query(
+                `SELECT id, batch_id, to_char(session_date, 'YYYY-MM-DD') AS date, status, marked_at, cancel_reason, makeup_for, closed_at,
+                        to_char(marked_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS marked_on
+                   FROM class_sessions WHERE batch_id = ANY($1::int[]) AND session_date BETWEEN $2 AND $3`, [ids, from, to])).rows : [];
+            const sessByKey = new Map(sessions.map(s => [`${s.batch_id}:${s.date}`, s]));
+            const marks = sessions.length ? (await pool.query(
+                `SELECT a.session_id, a.student_id, a.status FROM attendance a WHERE a.session_id = ANY($1::int[])`,
+                [sessions.map(s => Number(s.id))])).rows : [];
+            const marksBySession = new Map();
+            for (const m of marks) { if (!marksBySession.has(m.session_id)) marksBySession.set(m.session_id, []); marksBySession.get(m.session_id).push(m); }
+
+            // Expected classes: every weekday slot of each batch inside the period
+            // (plus make-up days), each matched with its session if one exists.
+            const classes = [];
+            for (const b of batches) {
+                const slotDays = new Set(batchSlots(b).map(sl => String(sl.day || '').slice(0, 3).toLowerCase()));
+                for (let i = 0; i < spanDays; i++) {
+                    const d = isoAddDays(from, i);
+                    const wd = isoWeekday(d).slice(0, 3).toLowerCase();
+                    const sess = sessByKey.get(`${b.id}:${d}`);
+                    if (!slotDays.has(wd) && !(sess && sess.status === 'makeup')) continue;
+                    const slot = batchSlots(b).find(sl => String(sl.day || '').slice(0, 3).toLowerCase() === wd);
+                    const end = hhmm(slot?.end_time) || hhmm(slot?.start_time);
+                    const over = d < today || (d === today && end && end <= nowTime);
+                    let state;
+                    if (sess && sess.status === 'cancelled') state = 'cancelled';
+                    else if (sess && sess.marked_at) state = 'held';
+                    else if (over) state = 'not_marked';
+                    else state = 'upcoming';
+                    classes.push({ batch: b, date: d, state, session: sess, on_time: sess && sess.marked_at ? sess.marked_on === d : null });
+                }
+            }
+            const studentIds = [...new Set(batches.flatMap(b => (Array.isArray(b.student_ids) ? b.student_ids : []).map(Number)))];
+            const studentRows = studentIds.length ? (await pool.query(
+                `SELECT id, COALESCE(display_name, name) AS name, user_id, contact_number AS phone, father_name AS parent_name FROM users
+                  WHERE id = ANY($1::int[]) AND is_deleted = false`, [studentIds])).rows : [];
+            const studentById = new Map(studentRows.map(r => [Number(r.id), r]));
+
+            // Per-batch tallies from the held classes' marks.
+            const tally = () => ({ scheduled: 0, held: 0, cancelled: 0, not_marked: 0, upcoming: 0, marked_on_time: 0, present: 0, late: 0, absent: 0, excused: 0 });
+            const add = (t, c) => {
+                if (c.state !== 'upcoming') t.scheduled++;
+                t[c.state]++;
+                if (c.state === 'held') {
+                    if (c.on_time) t.marked_on_time++;
+                    for (const m of marksBySession.get(c.session.id) || []) { if (t[m.status] !== undefined) t[m.status]++; }
+                }
+            };
+            const pct = (t) => { const d = t.present + t.late + t.absent; return d ? Math.round(((t.present + t.late) / d) * 100) : null; };
+            const finish = (t) => ({ ...t, attendance_pct: pct(t), marked_on_time_pct: t.held ? Math.round((t.marked_on_time / t.held) * 100) : null });
+
+            const total = tally();
+            const byBatch = new Map(), byTeacher = new Map();
+            for (const c of classes) {
+                add(total, c);
+                const bk = Number(c.batch.id);
+                if (!byBatch.has(bk)) byBatch.set(bk, { batch_id: bk, batch_name: c.batch.batch_name, course_name: c.batch.course_name, teacher_id: c.batch.teacher_id ? Number(c.batch.teacher_id) : null, teacher_name: c.batch.teacher_name, location_name: c.batch.location_name, students: Array.isArray(c.batch.student_ids) ? c.batch.student_ids.length : 0, ...tally() });
+                add(byBatch.get(bk), c);
+                const tk = c.batch.teacher_id ? Number(c.batch.teacher_id) : 0;
+                if (!byTeacher.has(tk)) byTeacher.set(tk, { teacher_id: tk || null, teacher_name: c.batch.teacher_name || 'No teacher', batches: new Set(), students: new Set(), ...tally() });
+                const tt = byTeacher.get(tk); tt.batches.add(bk); for (const sid of (c.batch.student_ids || [])) tt.students.add(Number(sid));
+                add(tt, c);
+            }
+            // Per student: across every held class of their batches in the period.
+            const perStudent = new Map();
+            for (const c of classes) {
+                if (c.state !== 'held') continue;
+                for (const m of marksBySession.get(c.session.id) || []) {
+                    const sid = Number(m.student_id);
+                    if (!perStudent.has(sid)) perStudent.set(sid, { student_id: sid, present: 0, late: 0, absent: 0, excused: 0, batches: new Set(), teachers: new Set(), recent: [] });
+                    const ps = perStudent.get(sid);
+                    if (ps[m.status] !== undefined) ps[m.status]++;
+                    ps.batches.add(c.batch.batch_name); if (c.batch.teacher_name) ps.teachers.add(c.batch.teacher_name);
+                    ps.recent.push({ date: c.date, status: m.status });
+                }
+            }
+            const students = [...perStudent.values()].map(ps => {
+                const u = studentById.get(ps.student_id) || {};
+                const classes = ps.present + ps.late + ps.absent;
+                const p = classes ? Math.round(((ps.present + ps.late) / classes) * 100) : null;
+                const seq = ps.recent.sort((a, b) => b.date.localeCompare(a.date)).map(r => r.status);
+                let inRow = 0; for (const st of seq) { if (st === 'absent') inRow++; else if (st === 'excused') continue; else break; }
+                return { student_id: ps.student_id, name: u.name || `#${ps.student_id}`, user_id: u.user_id || null, phone: u.phone || null, parent_name: u.parent_name || null,
+                    batches: [...ps.batches].join(', '), teachers: [...ps.teachers].join(', '), classes, attended: ps.present + ps.late, absent: ps.absent, late: ps.late, excused: ps.excused, percentage: p, missed_in_a_row: inRow };
+            }).filter(x => x.classes > 0);
+            const low = students.filter(x => x.percentage != null && x.percentage < threshold).sort((a, b) => a.percentage - b.percentage);
+
+            const makeupsOwed = (await pool.query(`SELECT batch_id, COUNT(*)::int AS n FROM class_sessions WHERE status = 'cancelled' AND closed_at IS NULL GROUP BY batch_id`)).rows;
+            const owedByBatch = new Map(makeupsOwed.map(r => [Number(r.batch_id), r.n]));
+            const teachers = [...byTeacher.values()].map(t => {
+                const lowCount = low.filter(x => students.some(s => s.student_id === x.student_id) && [...t.students].includes(x.student_id)).length;
+                return { ...finish(t), batches: t.batches.size, students: t.students.size, low_students: lowCount, makeups_owed: [...t.batches].reduce((n, bk) => n + (owedByBatch.get(bk) || 0), 0) };
+            }).sort((a, b) => (a.attendance_pct ?? 101) - (b.attendance_pct ?? 101) || String(a.teacher_name).localeCompare(String(b.teacher_name)));
+            const batchList = [...byBatch.values()].map(b => ({ ...finish(b), makeups_owed: owedByBatch.get(b.batch_id) || 0 }))
+                .sort((a, b) => String(a.batch_name).localeCompare(String(b.batch_name), undefined, { numeric: true }));
+            res.json({
+                from, to, threshold, today,
+                totals: finish(total),
+                teachers, batches: batchList, students: students.sort((a, b) => (a.percentage ?? 101) - (b.percentage ?? 101)), low,
+                teacher_options: [...new Map(batches.filter(b => b.teacher_id).map(b => [Number(b.teacher_id), { id: Number(b.teacher_id), name: b.teacher_name }])).values()].sort((a, b) => String(a.name).localeCompare(String(b.name))),
+            });
+        } catch (error) {
+            console.error('Error building attendance overview:', error);
+            res.status(500).json({ message: 'Server error building the overview.' });
+        }
+    });
+
     // The academy's weekly timetable from the batch allocations: one block per
     // batch per weekday slot, with the teacher, studio and student count, and
     // the clashes (a teacher in two batches at once; a studio double-booked).
