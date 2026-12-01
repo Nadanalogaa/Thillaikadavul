@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
     AlertTriangle, BookOpen, CalendarCheck, CalendarX, Cake, ChevronRight, ClipboardList, GraduationCap,
-    IndianRupee, Layers, MessageSquare, Receipt, RefreshCw, CalendarClock, UserPlus, Users, UserX, Image as ImageIcon,
+    IndianRupee, Layers, MessageSquare, Receipt, RefreshCw, CalendarClock, CalendarDays, UserPlus, Users, UserX, Image as ImageIcon,
 } from 'lucide-react';
 import Modal from '../Modal';
 import { placeStudent } from '../../services/batchAdminApi';
@@ -45,6 +45,7 @@ export interface Insights {
     trend: { period: string; billed: number; collected: number }[];
     extra_bills: ExtraBill[];
     makeups?: { owed: number; scheduled: number };
+    leave_requests?: { pending: number };
 }
 
 const rupees = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
@@ -252,6 +253,9 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
                     <Tile icon={CalendarClock} label="Make-up classes" value={(data.makeups?.owed || 0) + (data.makeups?.scheduled || 0)}
                         hint={data.makeups?.owed ? `${data.makeups.owed} need a date` : data.makeups?.scheduled ? `${data.makeups.scheduled} scheduled` : 'None pending'}
                         tone={data.makeups?.owed ? 'warn' : 'neutral'} onClick={() => navigate('/admin/attendance?tab=makeups')} />
+                    <Tile icon={CalendarDays} label="Leave requests" value={data.leave_requests?.pending || 0}
+                        hint={data.leave_requests?.pending ? 'Waiting for approval' : 'Nothing waiting'} tone={data.leave_requests?.pending ? 'warn' : 'neutral'}
+                        onClick={() => navigate('/admin/leave-requests')} />
                     <Tile icon={CalendarX} label="Attendance not marked" value={data.unmarked.count} hint="Classes in the last 7 days" tone={data.unmarked.count ? 'bad' : 'good'} onClick={() => setOpen('unmarked')} />
                     <Tile icon={ClipboardList} label="Low attendance" value={data.attendance.count} hint={`Below ${data.attendance.threshold}% · last ${data.attendance.days} days`} tone={data.attendance.count ? 'warn' : 'good'} onClick={() => setOpen('attendance')} />
                     <Tile icon={UserX} label="Not in a batch" value={data.not_in_batch.students_count} hint="Taking a course, no batch" tone={data.not_in_batch.students_count ? 'warn' : 'good'} onClick={() => setOpen('batch')} />

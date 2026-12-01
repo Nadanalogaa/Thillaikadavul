@@ -331,6 +331,7 @@ export const familyQuickLinks = (s: HomeSummary | null) => [
     { to: 'book-materials', icon: BookOpen, label: 'Materials', hint: s?.new_materials ? `${s.new_materials} new` : 'Books & notes', tone: 'bg-sky-50 text-sky-600 dark:bg-sky-900/40 dark:text-sky-300' },
     { to: 'events', icon: PartyPopper, label: 'Events', hint: s?.events.length ? `${s.events.length} coming up` : 'Shows & workshops', tone: 'bg-pink-50 text-pink-600 dark:bg-pink-900/40 dark:text-pink-300' },
     { to: 'notices', icon: Bell, label: 'Notices', hint: s?.notices.length ? `${s.notices.length} recent` : 'From the academy', tone: 'bg-orange-50 text-orange-600 dark:bg-orange-900/40 dark:text-orange-300' },
+    { to: 'leave', icon: CalendarClock, label: 'Leave', hint: 'Tell us about days off', tone: 'bg-teal-50 text-teal-600 dark:bg-teal-900/40 dark:text-teal-300' },
 ];
 
 // Classes called off in the coming days, at the top of the home screen.

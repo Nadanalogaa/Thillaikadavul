@@ -680,6 +680,15 @@ async function startServer() {
         await client.query(`ALTER TABLE invoices ADD COLUMN IF NOT EXISTS adjustment_reason TEXT`);
         await client.query(`ALTER TABLE invoices ADD COLUMN IF NOT EXISTS adjusted_at TIMESTAMPTZ`);
         await client.query(`ALTER TABLE invoices ADD COLUMN IF NOT EXISTS adjusted_by_name VARCHAR(200)`);
+        // Leave requests: a family asks for a child (kind 'student'), a teacher
+        // for herself (kind 'teacher'). Approved by the admin, or by the
+        // student's batch teacher for a student.
+        await client.query(`CREATE TABLE IF NOT EXISTS leave_requests (
+            id SERIAL PRIMARY KEY, kind VARCHAR(10) NOT NULL, user_id INTEGER NOT NULL, requested_by INTEGER NOT NULL,
+            from_date DATE NOT NULL, to_date DATE NOT NULL, reason TEXT, status VARCHAR(12) NOT NULL DEFAULT 'pending',
+            decided_by INTEGER, decided_by_name VARCHAR(200), decided_at TIMESTAMPTZ, decision_note TEXT,
+            created_at TIMESTAMPTZ DEFAULT NOW())`);
+        await client.query(`CREATE INDEX IF NOT EXISTS leave_requests_user_dates ON leave_requests (user_id, from_date, to_date)`);
                 console.log('[DB] ✓ Ensured attendance tables exist');
             } catch (error) {
                 console.error('[DB] ✗ Failed to create attendance tables:', error.message);
@@ -1439,6 +1448,8 @@ async function startServer() {
         { key: 'attendance.absent_late',   group: 'Attendance',   label: 'Marked absent or late' },
         { key: 'attendance.class_note',    group: 'Attendance',   label: "Today's class note", detail: 'What the teacher taught that day.' },
         { key: 'attendance.class_off',     group: 'Attendance',   label: 'Class cancelled / make-up owed' },
+        { key: 'leave.request',            group: 'Leave',        label: 'Leave request submitted', detail: 'Tells the batch teacher a family asked for leave.' },
+        { key: 'leave.decision',           group: 'Leave',        label: 'Leave approved or declined' },
         { key: 'content.event',            group: 'Academy news', label: 'New event' },
         { key: 'content.notice',           group: 'Academy news', label: 'New notice' },
         { key: 'content.material',         group: 'Academy news', label: 'New study material' },
@@ -2055,6 +2066,163 @@ async function startServer() {
         name: 'text', dob: 'date', sex: 'text', school_name: 'text', standard: 'text',
         father_name: 'text', address: 'text',
     };
+    // ---- Leave requests ------------------------------------------------------
+    // A family asks for a child's leave, a teacher for her own. The admin
+    // decides any request; a teacher decides her own students' requests.
+    const LEAVE_SELECT = `
+        SELECT l.*, to_char(l.from_date, 'YYYY-MM-DD') AS from_date, to_char(l.to_date, 'YYYY-MM-DD') AS to_date,
+               COALESCE(u.display_name, u.name) AS person_name, u.role AS person_role, u.photo_url AS person_photo,
+               COALESCE(r.display_name, r.name) AS requested_by_name,
+               (SELECT string_agg(b.batch_name, ', ' ORDER BY b.batch_name) FROM batches b
+                 WHERE (l.kind = 'student' AND l.user_id = ANY(COALESCE(b.student_ids, ARRAY[]::int[])))
+                    OR (l.kind = 'teacher' AND b.teacher_id = l.user_id)) AS batch_names
+          FROM leave_requests l
+          JOIN users u ON u.id = l.user_id
+          LEFT JOIN users r ON r.id = l.requested_by`;
+    const leaveDays = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 86400000) + 1;
+    const leaveTeacherIds = async (studentId) => (await pool.query(
+        `SELECT DISTINCT teacher_id FROM batches WHERE teacher_id IS NOT NULL AND $1 = ANY(COALESCE(student_ids, ARRAY[]::int[]))`, [studentId]))
+        .rows.map(r => Number(r.teacher_id));
+    // Who may approve or decline: the admin, or (student leave) a teacher of one of the student's batches.
+    const canDecideLeave = async (req, row) => {
+        if (isAdminUser(req) || req.session.user.is_super_admin === true) return true;
+        if (row.kind !== 'student') return false;
+        const mine = await teacherIdsFor(req);
+        const theirs = await leaveTeacherIds(row.user_id);
+        return theirs.some(t => mine.includes(t));
+    };
+
+    app.post('/api/leave-requests', ensureAuthenticated, async (req, res) => {
+        try {
+            const me = req.session.user;
+            const { from_date, to_date } = req.body || {};
+            const reason = String(req.body?.reason || '').trim().slice(0, 300);
+            const studentId = req.body?.student_id ? Number(req.body.student_id) : null;
+            if (!/^\d{4}-\d{2}-\d{2}$/.test(String(from_date || '')) || !/^\d{4}-\d{2}-\d{2}$/.test(String(to_date || ''))) {
+                return res.status(400).json({ message: 'Choose the first and last day of leave.' });
+            }
+            if (to_date < from_date) return res.status(400).json({ message: 'The last day cannot be before the first day.' });
+            if (to_date < todayIso()) return res.status(400).json({ message: 'Leave in the past cannot be requested.' });
+            if (!reason) return res.status(400).json({ message: 'Please give a reason.' });
+            let kind, userId;
+            if (studentId) {
+                const { studentIds } = await householdFor(req);
+                if (!isAdminUser(req) && !studentIds.map(Number).includes(studentId)) return res.status(403).json({ message: 'Not a student of your family.' });
+                kind = 'student'; userId = studentId;
+            } else if (String(me.role || '').toLowerCase() === 'teacher') {
+                kind = 'teacher'; userId = Number(me.id);
+            } else if (req.body?.teacher_id && isAdminUser(req)) {
+                kind = 'teacher'; userId = Number(req.body.teacher_id);
+            } else return res.status(400).json({ message: 'Choose which student the leave is for.' });
+            const overlap = (await pool.query(
+                `SELECT 1 FROM leave_requests WHERE user_id = $1 AND status IN ('pending', 'approved') AND from_date <= $3 AND to_date >= $2 LIMIT 1`,
+                [userId, from_date, to_date])).rows.length;
+            if (overlap) return res.status(409).json({ message: 'There is already a leave request covering these days.' });
+            const row = (await pool.query(
+                `INSERT INTO leave_requests (kind, user_id, requested_by, from_date, to_date, reason) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+                [kind, userId, me.id, from_date, to_date, reason])).rows[0];
+            const full = (await pool.query(`${LEAVE_SELECT} WHERE l.id = $1`, [row.id])).rows[0];
+            res.status(201).json(full);
+            // Tell the people who decide.
+            try {
+                const days = leaveDays(from_date, to_date);
+                const when = from_date === to_date ? niceDay(from_date) : `${niceDay(from_date)} – ${niceDay(to_date)} (${days} days)`;
+                const text = `${full.person_name}${full.batch_names ? ` (${full.batch_names})` : ''}: leave ${when}. Reason: ${reason}`;
+                for (const a of await getActiveAdmins()) if (String(a.id) !== String(me.id)) createNotificationForUser(a.id, kind === 'teacher' ? 'Teacher leave request' : 'Leave request', text, 'Info', 'admin');
+                if (kind === 'student') for (const t of await leaveTeacherIds(userId)) if (String(t) !== String(me.id)) createNotificationForUser(t, 'Leave request', text, 'Info', 'leave.request');
+            } catch (e) { console.error('[Leave] notify failed:', e.message); }
+        } catch (error) {
+            console.error('Error creating leave request:', error);
+            res.status(500).json({ message: 'Server error sending the leave request.' });
+        }
+    });
+
+    // Admins: everything. Teachers: their own, plus their students'. Families: their children's.
+    app.get('/api/leave-requests', ensureAuthenticated, async (req, res) => {
+        try {
+            const me = req.session.user;
+            const status = String(req.query.status || '').toLowerCase();
+            const where = [];
+            const params = [];
+            if (status && status !== 'all') { params.push(status); where.push(`l.status = $${params.length}`); }
+            if (!isAdminUser(req) && me.is_super_admin !== true) {
+                const { studentIds } = await householdFor(req);
+                const teacherIds = await teacherIdsFor(req);
+                const isTeacher = String(me.role || '').toLowerCase() === 'teacher' || teacherIds.length > 1;
+                params.push(studentIds.map(Number)); const sIdx = params.length;
+                if (isTeacher) {
+                    // Every parameter must be used, or Postgres cannot type it.
+                    params.push(teacherIds); const tIdx = params.length;
+                    where.push(`(l.user_id = ANY($${sIdx}::int[]) OR l.user_id = ANY($${tIdx}::int[]) OR l.requested_by = ${Number(me.id)}
+                        OR (l.kind = 'student' AND EXISTS (SELECT 1 FROM batches b WHERE b.teacher_id = ANY($${tIdx}::int[]) AND l.user_id = ANY(COALESCE(b.student_ids, ARRAY[]::int[])))))`);
+                } else {
+                    where.push(`(l.user_id = ANY($${sIdx}::int[]) OR l.requested_by = ${Number(me.id)})`);
+                }
+            }
+            const rows = (await pool.query(`${LEAVE_SELECT}${where.length ? ` WHERE ${where.join(' AND ')}` : ''}
+                ORDER BY (l.status = 'pending') DESC, l.from_date DESC, l.id DESC LIMIT 300`, params)).rows;
+            const out = [];
+            for (const r of rows) {
+                out.push({ ...r, days: leaveDays(r.from_date, r.to_date),
+                    mine: Number(r.requested_by) === Number(me.id) || Number(r.user_id) === Number(me.id),
+                    can_decide: r.status === 'pending' && Number(r.user_id) !== Number(me.id) && await canDecideLeave(req, r) });
+            }
+            res.json(out);
+        } catch (error) {
+            console.error('Error listing leave requests:', error);
+            res.status(500).json({ message: 'Server error listing leave requests.' });
+        }
+    });
+
+    app.post('/api/leave-requests/:id/decide', ensureAuthenticated, async (req, res) => {
+        try {
+            const action = String(req.body?.action || '');
+            const note = String(req.body?.note || '').trim().slice(0, 300);
+            if (!['approve', 'reject'].includes(action)) return res.status(400).json({ message: 'Approve or decline.' });
+            const row = (await pool.query(`${LEAVE_SELECT} WHERE l.id = $1`, [req.params.id])).rows[0];
+            if (!row) return res.status(404).json({ message: 'Leave request not found.' });
+            if (row.status !== 'pending') return res.status(409).json({ message: `This request is already ${row.status}.` });
+            if (Number(row.user_id) === Number(req.session.user.id)) return res.status(403).json({ message: 'You cannot decide your own leave.' });
+            if (!(await canDecideLeave(req, row))) return res.status(403).json({ message: 'Only the admin or the student\'s teacher can decide this.' });
+            const status = action === 'approve' ? 'approved' : 'rejected';
+            await pool.query(
+                `UPDATE leave_requests SET status = $1, decided_by = $2, decided_by_name = $3, decided_at = NOW(), decision_note = $4 WHERE id = $5`,
+                [status, req.session.user.id, req.session.user.name || 'Admin', note || null, row.id]);
+            res.json({ ...row, status, decided_by_name: req.session.user.name || 'Admin', decision_note: note || null });
+            try {
+                const when = row.from_date === row.to_date ? niceDay(row.from_date) : `${niceDay(row.from_date)} – ${niceDay(row.to_date)}`;
+                const title = status === 'approved' ? 'Leave approved' : 'Leave not approved';
+                const text = `${row.person_name}'s leave ${when} was ${status === 'approved' ? 'approved' : 'declined'} by ${req.session.user.name || 'the academy'}${note ? `: ${note}` : '.'}`;
+                if (row.kind === 'student') await notifyAboutStudent(row.user_id, title, text, 'leave.decision');
+                else createNotificationForUser(row.user_id, title, text, status === 'approved' ? 'Success' : 'Warning', 'leave.decision');
+                if (Number(row.requested_by) !== Number(row.user_id) && row.kind === 'teacher') createNotificationForUser(row.requested_by, title, text, 'Info', 'leave.decision');
+                // A teacher's approved leave: the office must arrange her classes.
+                if (row.kind === 'teacher' && status === 'approved') {
+                    for (const a of await getActiveAdmins()) if (String(a.id) !== String(req.session.user.id)) createNotificationForUser(a.id, 'Teacher on leave', `${row.person_name} is on leave ${when}${row.batch_names ? ` — classes: ${row.batch_names}` : ''}. Arrange a substitute or call the classes off.`, 'Warning', 'admin');
+                }
+            } catch (e) { console.error('[Leave] decision notify failed:', e.message); }
+        } catch (error) {
+            console.error('Error deciding leave request:', error);
+            res.status(500).json({ message: 'Server error saving the decision.' });
+        }
+    });
+
+    app.post('/api/leave-requests/:id/cancel', ensureAuthenticated, async (req, res) => {
+        try {
+            const row = (await pool.query('SELECT * FROM leave_requests WHERE id = $1', [req.params.id])).rows[0];
+            if (!row) return res.status(404).json({ message: 'Leave request not found.' });
+            const me = req.session.user;
+            const own = Number(row.requested_by) === Number(me.id) || Number(row.user_id) === Number(me.id);
+            if (!own && !isAdminUser(req)) return res.status(403).json({ message: 'Not your request.' });
+            if (!['pending', 'approved'].includes(row.status)) return res.status(409).json({ message: `This request is already ${row.status}.` });
+            await pool.query(`UPDATE leave_requests SET status = 'cancelled' WHERE id = $1`, [row.id]);
+            res.json({ ok: true });
+        } catch (error) {
+            console.error('Error cancelling leave request:', error);
+            res.status(500).json({ message: 'Server error cancelling the request.' });
+        }
+    });
+
     // A family reads one of its own members (the signed-in account included),
     // with the family email, for the Profile screen.
     app.get('/api/household/members/:id', ensureAuthenticated, async (req, res) => {
@@ -6795,6 +6963,10 @@ Please review and approve this registration in the admin panel.`;
                 'SELECT student_id, status, remark FROM attendance WHERE session_id = $1', [session.id]
             )).rows : [];
             const byStudent = new Map(marks.map(m => [String(m.student_id), m]));
+            // Students with approved leave on this day start as "excused".
+            const onLeave = new Set(ids.length ? (await pool.query(
+                `SELECT user_id FROM leave_requests WHERE kind = 'student' AND status = 'approved' AND user_id = ANY($1::int[])
+                    AND from_date <= $2 AND to_date >= $2`, [ids.map(Number), date])).rows.map(r => Number(r.user_id)) : []);
             res.json({
                 batch: {
                     id: batch.id, batch_name: batch.batch_name, course_name: batch.course_name,
@@ -6809,7 +6981,8 @@ Please review and approve this registration in the admin panel.`;
                     id: String(st.id),
                     name: st.name,
                     photo_url: st.photo_url,
-                    status: byStudent.get(String(st.id))?.status || 'present',
+                    on_leave: onLeave.has(Number(st.id)),
+                    status: byStudent.get(String(st.id))?.status || (onLeave.has(Number(st.id)) ? 'excused' : 'present'),
                     remark: byStudent.get(String(st.id))?.remark || null,
                 })),
             });
@@ -7917,6 +8090,10 @@ Please review and approve this registration in the admin panel.`;
                     course_places: enrolments.total },
                 enrolments,
                 unmarked: { count: unmarked.length, classes: unmarked },
+                leave_requests: await (async () => {
+                    const rows = (await pool.query(`${LEAVE_SELECT} WHERE l.status = 'pending' ORDER BY l.from_date, l.id LIMIT 20`)).rows;
+                    return { pending: rows.length, list: rows.map(r => ({ id: r.id, kind: r.kind, person_name: r.person_name, from_date: r.from_date, to_date: r.to_date, reason: r.reason })) };
+                })(),
                 makeups: await (async () => {
                     const list = await makeupRows('s.closed_at IS NULL', []);
                     return { owed: list.filter(m => m.state === 'owed').length, scheduled: list.filter(m => m.state === 'scheduled').length, list };

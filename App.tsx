@@ -17,6 +17,9 @@ import ForgotPasswordModal from './components/ForgotPasswordModal';
 import SetPasswordModal from './components/SetPasswordModal';
 import RegisterPage from './pages/RegisterPage';
 import RegisterFamilyPage from './pages/RegisterFamilyPage';
+import LeavePage from './pages/student/LeavePage';
+import TeacherLeavePage from './pages/teacher/TeacherLeavePage';
+import LeaveRequestsPage from './pages/admin/LeaveRequestsPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 import AdminCoursesPage from './pages/admin/CoursesPage';
 import ExpensesPage from './pages/admin/ExpensesPage';
@@ -279,6 +282,7 @@ function App() {
             <Route path="/admin/batches" element={<AdminProtectedRoute><BatchesPage /></AdminProtectedRoute>} />
             <Route path="/admin/batches/:batchId" element={<AdminProtectedRoute><BatchesPage /></AdminProtectedRoute>} />
             <Route path="/admin/attendance" element={<AdminProtectedRoute><AttendancePage /></AdminProtectedRoute>} />
+            <Route path="/admin/leave-requests" element={<AdminProtectedRoute><LeaveRequestsPage /></AdminProtectedRoute>} />
             <Route path="/admin/notifications" element={<AdminProtectedRoute><NotificationSettingsPage /></AdminProtectedRoute>} />
             <Route path="/admin/app-update" element={<AdminProtectedRoute><AppUpdatePage /></AdminProtectedRoute>} />
             <Route path="/admin/courses" element={<AdminProtectedRoute><AdminCoursesPage /></AdminProtectedRoute>} />
@@ -346,6 +350,7 @@ function App() {
               <Route path="notices" element={<NoticesPage />} />
               <Route path="profile" element={<GuardianProfilePage />} />
               <Route path="payment-history" element={<PaymentHistoryPage />} />
+              <Route path="leave" element={<LeavePage />} />
               <Route path="add" element={<AddFamilyStudentPage />} />
             </Route>
 
@@ -363,6 +368,7 @@ function App() {
               <Route path="students" element={<TeacherStudentsPage />} />
               <Route path="batches" element={<TeacherBatchesPage />} />
               <Route path="attendance" element={<AttendancePage teacher />} />
+              <Route path="leave" element={<TeacherLeavePage />} />
               <Route path="book-materials" element={<TeacherBookMaterialsPage />} />
               <Route path="events" element={<TeacherEventsPage />} />
               <Route path="notice" element={<TeacherNoticesPage />} />

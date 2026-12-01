@@ -39,6 +39,7 @@ const Sidebar: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
         { name: 'Notice', path: 'notices', icon: NoticeIcon },
         { name: 'Profile', path: 'profile', icon: ProfileIcon },
         { name: 'Fees', path: 'payment-history', icon: PaymentHistoryIcon },
+        { name: 'Leave', path: 'leave', icon: EventsIcon },
     ];
     
     return (

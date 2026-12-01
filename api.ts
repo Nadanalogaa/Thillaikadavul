@@ -2094,6 +2094,40 @@ export const closeMakeup = async (cancelledSessionId: number) => {
   return r.json();
 };
 
+/** A leave request: a family's child (kind student) or a teacher (kind teacher). */
+export interface LeaveRow {
+  id: number;
+  kind: 'student' | 'teacher';
+  user_id: number;
+  person_name: string;
+  person_role: string;
+  requested_by: number;
+  requested_by_name: string;
+  batch_names: string | null;
+  from_date: string;
+  to_date: string;
+  days: number;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  decided_by_name: string | null;
+  decided_at: string | null;
+  decision_note: string | null;
+  mine: boolean;
+  can_decide: boolean;
+}
+const leaveFetch = async (path: string, init?: RequestInit) => {
+  const r = await fetch(`/api/leave-requests${path}`, { credentials: 'include', ...init });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.message || 'Leave request failed');
+  return d;
+};
+export const getLeaveRequests = (status = ''): Promise<LeaveRow[]> => leaveFetch(status ? `?status=${status}` : '');
+export const createLeaveRequest = (body: { student_id?: number; from_date: string; to_date: string; reason: string }) =>
+  leaveFetch('', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+export const decideLeaveRequest = (id: number, action: 'approve' | 'reject', note = '') =>
+  leaveFetch(`/${id}/decide`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, note }) });
+export const cancelLeaveRequest = (id: number) => leaveFetch(`/${id}/cancel`, { method: 'POST' });
+
 /** Undo a cancellation made by mistake: the class goes back to "not marked". */
 export const reinstateClass = (cancelledSessionId: number) =>
   attendanceFetch('/reinstate', {
