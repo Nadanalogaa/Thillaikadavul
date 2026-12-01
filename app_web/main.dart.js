@@ -129055,7 +129055,7 @@ return null},
 $S:812}
 A.GE.prototype={
 gaTc(){return new A.a9x(new A.avq(this),null,null,null)},
-atL(){var s="application/json",r=A.c7b($.auz(),B.qM,A.am(["Content-Type",s,"Accept",s],t.N,t.z),B.qM,B.qM,new A.avt()),q=new A.a9w(A.a([B.Tw],t.i6))
+atL(){var s="application/json",r=A.c7b($.auz(),B.qM,A.am(["X-Nadanaloga-Client","app-web","Content-Type",s,"Accept",s],t.N,t.z),B.qM,B.qM,new A.avt()),q=new A.a9w(A.a([B.Tw],t.i6))
 q.u(q,B.ahr)
 q=new A.aCb($,q,$,new A.aIB(51200),!1)
 q.agY$=r

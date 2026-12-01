@@ -46,6 +46,8 @@ export interface Insights {
     extra_bills: ExtraBill[];
     makeups?: { owed: number; scheduled: number };
     leave_requests?: { pending: number };
+    signups_pending?: number;
+    app_usage?: { students: number; signed_in: number; active_30d: number; android: number; iphone: number; self_registered: number };
 }
 
 const rupees = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
@@ -253,6 +255,13 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
                     <Tile icon={CalendarClock} label="Make-up classes" value={(data.makeups?.owed || 0) + (data.makeups?.scheduled || 0)}
                         hint={data.makeups?.owed ? `${data.makeups.owed} need a date` : data.makeups?.scheduled ? `${data.makeups.scheduled} scheduled` : 'None pending'}
                         tone={data.makeups?.owed ? 'warn' : 'neutral'} onClick={() => navigate('/admin/attendance?tab=makeups')} />
+                    <Tile icon={UserPlus} label="Sign-ups to review" value={data.signups_pending || 0}
+                        hint={data.signups_pending ? 'Self-registered, waiting for approval' : 'None waiting'} tone={data.signups_pending ? 'warn' : 'neutral'}
+                        onClick={() => navigate('/admin/students?added=pending')} />
+                    <Tile icon={Users} label="Using the app" value={data.app_usage ? `${data.app_usage.signed_in} / ${data.app_usage.students}` : '—'}
+                        hint={data.app_usage ? `${data.app_usage.active_30d} active this month · ${data.app_usage.students - data.app_usage.signed_in} never signed in` : ''}
+                        tone={data.app_usage && data.app_usage.students && data.app_usage.signed_in / data.app_usage.students < 0.5 ? 'warn' : 'neutral'}
+                        onClick={() => navigate('/admin/students?app=never')} />
                     <Tile icon={CalendarDays} label="Leave requests" value={data.leave_requests?.pending || 0}
                         hint={data.leave_requests?.pending ? 'Waiting for approval' : 'Nothing waiting'} tone={data.leave_requests?.pending ? 'warn' : 'neutral'}
                         onClick={() => navigate('/admin/leave-requests')} />

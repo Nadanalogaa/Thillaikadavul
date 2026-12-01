@@ -689,6 +689,21 @@ async function startServer() {
             decided_by INTEGER, decided_by_name VARCHAR(200), decided_at TIMESTAMPTZ, decision_note TEXT,
             created_at TIMESTAMPTZ DEFAULT NOW())`);
         await client.query(`CREATE INDEX IF NOT EXISTS leave_requests_user_dates ON leave_requests (user_id, from_date, to_date)`);
+        // Where an account came from (admin / app / website / import) and when
+        // it last signed in, and from which client — so the office knows who
+        // registered themselves and who actually uses the app.
+        await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS registered_via VARCHAR(20)`);
+        await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS registered_by INTEGER`);
+        await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`);
+        await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_client VARCHAR(20)`);
+        await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS login_count INTEGER DEFAULT 0`);
+        await client.query(`UPDATE users SET registered_via = 'website' WHERE registered_via IS NULL AND notes LIKE 'Registered on the website%'`);
+        // Audit log: every change made through the system (who, when, what, from where).
+        await client.query(`CREATE TABLE IF NOT EXISTS audit_log (
+            id SERIAL PRIMARY KEY, at TIMESTAMPTZ DEFAULT NOW(), actor_id INTEGER, actor_name VARCHAR(200), actor_role VARCHAR(30),
+            method VARCHAR(10), route VARCHAR(200), action VARCHAR(120), target VARCHAR(200), status INTEGER, ip VARCHAR(64), client VARCHAR(20),
+            details JSONB)`);
+        await client.query(`CREATE INDEX IF NOT EXISTS audit_log_at ON audit_log (at DESC)`);
                 console.log('[DB] ✓ Ensured attendance tables exist');
             } catch (error) {
                 console.error('[DB] ✗ Failed to create attendance tables:', error.message);
@@ -1257,6 +1272,64 @@ async function startServer() {
             sameSite: 'lax',
         }
     }));
+
+    // Which client is talking: the Android/iOS app sends X-Nadanaloga-Client
+    // ('app' / 'app-web' for the iPhone web app); the website sends nothing.
+    const clientOf = (req) => {
+        const h = String(req.headers['x-nadanaloga-client'] || '').toLowerCase();
+        if (h === 'app') return 'android';
+        if (h === 'app-web') return 'iphone';
+        if (/\/app\//.test(String(req.headers.referer || ''))) return 'iphone';
+        return 'website';
+    };
+    // Audit log: every POST/PUT/PATCH/DELETE on the API, recorded when the
+    // response finishes (actor, route, status, a trimmed copy of the body
+    // without passwords). Read-only GETs are not logged.
+    const AUDIT_SKIP = /^\/api\/(logout|session|notifications\/read|push-token|fcm|chat)/;
+    const AUDIT_LABELS = [
+        [/^POST \/api\/login$/, 'Signed in'], [/^POST \/api\/register$/, 'Registered'], [/^POST \/api\/register-family$/, 'Registered (website)'],
+        [/^PUT \/api\/users\/\d+\/reset-password$/, 'Password reset to default'], [/^POST \/api\/users\/\d+\/reset-password$/, 'Password reset to default'],
+        [/^POST \/api\/users\/\d+\/approve$/, 'Approved a sign-up'],
+        [/^PUT \/api\/users\/\d+$/, 'Edited a person'], [/^DELETE \/api\/users\/\d+/, 'Deleted a person'], [/^POST \/api\/users\/\d+\/restore$/, 'Restored a person'],
+        [/^PUT \/api\/household\/members\/\d+$/, 'Family edited own details'], [/^POST \/api\/set-password$/, 'Set own password'], [/^PUT \/api\/users\/\d+\/change-password$/, 'Changed password'],
+        [/^POST \/api\/batches$/, 'Created a batch'], [/^PUT \/api\/batches\/\d+$/, 'Edited a batch'], [/^DELETE \/api\/batches\/\d+$/, 'Deleted a batch'],
+        [/^POST \/api\/attendance\/mark$/, 'Marked attendance'], [/^POST \/api\/attendance\/cancel$/, 'Cancelled a class'], [/^POST \/api\/attendance\/reinstate$/, 'Undid a cancellation'],
+        [/^POST \/api\/attendance\/makeup$/, 'Scheduled a make-up'], [/^POST \/api\/makeups\/\d+\/close$/, 'Closed a make-up'],
+        [/^POST \/api\/fees\/collect-cash$/, 'Collected cash'], [/^PUT \/api\/invoice-payments\/\d+$/, 'Checked a payment screenshot'], [/^POST \/api\/payment-proofs$/, 'Uploaded a payment screenshot'],
+        [/^POST \/api\/receipts\/[^/]+\/reverse$/, 'Reversed a receipt'], [/^POST \/api\/invoices\/\d+\/adjust$/, 'Adjusted a bill'], [/^DELETE \/api\/invoices\/\d+\/adjust$/, 'Removed a bill adjustment'],
+        [/^POST \/api\/admin\/generate-monthly-invoices$/, 'Generated monthly bills'], [/^PUT \/api\/overseas-fees$/, 'Set an overseas fee'],
+        [/^POST \/api\/leave-requests$/, 'Asked for leave'], [/^POST \/api\/leave-requests\/\d+\/decide$/, 'Decided a leave request'], [/^POST \/api\/leave-requests\/\d+\/cancel$/, 'Cancelled a leave request'],
+        [/^POST \/api\/expenses/, 'Added an expense'], [/^DELETE \/api\/expenses/, 'Deleted an expense'], [/^(POST|PUT|DELETE) \/api\/staff-admins/, 'Changed staff admins'],
+        [/^POST \/api\/notifications$/, 'Sent a notification'], [/^(POST|PUT|DELETE) \/api\/(events|notices|book-materials|grade-exams)/, 'Changed academy content'],
+    ];
+    const auditLabel = (method, route) => { const key = `${method} ${route.replace(/\?.*$/, '')}`; const hit = AUDIT_LABELS.find(([re]) => re.test(key)); return hit ? hit[1] : key; };
+    const auditBody = (body) => {
+        if (!body || typeof body !== 'object') return null;
+        const out = {};
+        for (const [k, v] of Object.entries(body)) {
+            if (/password|secret|token|signature/i.test(k)) continue;
+            out[k] = typeof v === 'string' ? v.slice(0, 200) : (Array.isArray(v) ? `[${v.length} items]` : (v && typeof v === 'object' ? '{…}' : v));
+        }
+        return out;
+    };
+    app.use((req, res, next) => {
+        if (!/^(POST|PUT|PATCH|DELETE)$/.test(req.method) || !req.path.startsWith('/api/') || AUDIT_SKIP.test(req.path)) return next();
+        res.on('finish', () => {
+            try {
+                const me = req.session?.user;
+                const body = auditBody(req.body);
+                const target = body?.name || body?.student_id || body?.batch_id || body?.invoice_ids || req.params?.id || (req.path.match(/\/(\d+)(\/|$)/) || [])[1] || null;
+                pool.query(
+                    `INSERT INTO audit_log (actor_id, actor_name, actor_role, method, route, action, target, status, ip, client, details)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+                    [me ? me.id : null, me ? (me.name || null) : (body?.identifier || body?.email || null), me ? me.role : (req.path === '/api/login' ? 'visitor' : null),
+                     req.method, req.originalUrl.slice(0, 200), auditLabel(req.method, req.path), target != null ? String(target).slice(0, 200) : null,
+                     res.statusCode, String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim().slice(0, 64), clientOf(req),
+                     body ? JSON.stringify(body) : null]).catch(e => console.error('[Audit] write failed:', e.message));
+            } catch (e) { console.error('[Audit] failed:', e.message); }
+        });
+        next();
+    });
 
     // Families should not be signed out of the app. The cookie is rolling, so
     // any use renews it: opening the app once a year is enough. Admins get a
@@ -2345,8 +2418,8 @@ async function startServer() {
                     const r = await client.query(
                         `INSERT INTO users (name, email, password, role, status, class_preference, dob, contact_number, date_of_joining,
                                             courses, father_name, user_id, preferred_location_id, parent_id, display_name, is_primary,
-                                            must_change_password, billing_currency, notes)
-                         VALUES ($1,$2,$3,$4,'active',$5,$6,$7,$8,$9,$10,$11,$12,$13,$17,$14,false,$15,$16) RETURNING id, user_id, name, email`,
+                                            must_change_password, billing_currency, notes, registered_via)
+                         VALUES ($1,$2,$3,$4,'pending',$5,$6,$7,$8,$9,$10,$11,$12,$13,$17,$14,false,$15,$16,'website') RETURNING id, user_id, name, email`,
                         [u.name, u.email, hash, u.role, u.mode, u.dob || null, phone, today, JSON.stringify(u.courses || []),
                          u.father_name || null, uid, u.location_id || null, u.parent_id || null, u.is_primary, currency, notes, u.name]);
                     return r.rows[0];
@@ -2375,8 +2448,9 @@ async function startServer() {
                 throw e;
             } finally { client.release(); }
 
-            res.status(201).json({ ok: true, login: email, phone, user_id: loginUser.user_id,
+            res.status(201).json({ ok: true, login: email, phone, user_id: loginUser.user_id, pending: true,
                 learners: created.map(c => ({ id: c.id, name: c.name })) });
+            try { for (const a of await getActiveAdmins()) createNotificationForUser(a.id, 'New sign-up to review', `${name} (${phone}${country ? `, ${country}` : ''}) registered on the website: ${created.map(c => c.name).join(', ')}. Approve or remove it under Students → Awaiting approval.`, 'Info', 'admin'); } catch (e) { console.error('[Register] admin notify failed:', e.message); }
 
             // Welcome the family and tell the admins (both obey Admin -> Notifications).
             try {
@@ -2530,6 +2604,15 @@ async function startServer() {
             // password and are asked to set their own at first sign-in.
             if (String(newUser.role || '').toLowerCase() !== 'admin') {
                 await pool.query('UPDATE users SET must_change_password = true WHERE id = $1', [newUser.id]);
+            }
+            // Who made this account: the office, or the family itself (app / website).
+            const via = isAdminUser(req) || req.session?.user?.is_super_admin === true ? 'admin' : (clientOf(req) === 'website' ? 'website' : 'app');
+            await pool.query('UPDATE users SET registered_via = $1, registered_by = $2 WHERE id = $3', [via, via === 'admin' ? req.session.user.id : null, newUser.id]);
+            // A family registering itself waits for the office's approval before it can sign in.
+            if (via !== 'admin' && String(newUser.role || '').toLowerCase() !== 'teacher') {
+                await pool.query(`UPDATE users SET status = 'pending' WHERE id = $1`, [newUser.id]);
+                newUser.status = 'pending';
+                for (const a of await getActiveAdmins()) createNotificationForUser(a.id, 'New sign-up to review', `${newUser.name} (${newUser.contact_number || 'no phone'}) registered from the ${via}. Approve or remove it under Students → Awaiting approval.`, 'Info', 'admin');
             }
 
             // Set super admin for primary admin email
@@ -2746,6 +2829,10 @@ async function startServer() {
             matches.sort((a, b) => rank(a) - rank(b) || Number(a.id) - Number(b.id));
             let user = matches[0] || null;
             if (!user) return res.status(401).json({ message: 'Phone number or password is wrong. Existing families: sign in with the phone number given to the academy; if you have not set a password yet, use nadanaloga123. Still stuck? Call the office — do not register again.' });
+            // A self-registered family that the office has not approved yet.
+            if (String(user.status || '').toLowerCase() === 'pending' && ['student', 'parent'].includes(String(user.role || '').trim().toLowerCase())) {
+                return res.status(403).json({ message: 'Thank you for registering. The academy is reviewing your sign-up and will call you; you can sign in once it is approved.' });
+            }
             // A staff admin the super admin turned off cannot sign in.
             if (String(user.role || '').trim().toLowerCase() === 'admin' && user.is_super_admin !== true
                 && String(user.status || 'active').toLowerCase() !== 'active') {
@@ -2797,6 +2884,8 @@ async function startServer() {
             req.session.user = parsedUser;
             applySessionLength(req, parsedUser);
             res.json(parsedUser);
+            pool.query(`UPDATE users SET last_login_at = NOW(), last_login_client = $2, login_count = COALESCE(login_count, 0) + 1 WHERE id = $1`,
+                [parsedUser.id, clientOf(req)]).catch(e => console.error('[Login] usage update failed:', e.message));
         } catch (error) {
             console.error('Login error:', error);
             res.status(500).json({ message: 'Server error during login.' });
@@ -3812,15 +3901,20 @@ Please review and approve this registration in the admin panel.`;
                      GROUP BY student_id`, [studentIds]);
                 const paidMap = new Map(paidRows.rows.map(r => [r.student_id, r.last_paid]));
                 const parentIds = [...new Set(users.filter(u => u.parent_id).map(u => Number(u.parent_id)))];
-                const parentPwd = new Map(parentIds.length ? (await pool.query(
-                    'SELECT id, must_change_password FROM users WHERE id = ANY($1::int[])', [parentIds])).rows
-                    .map(r => [Number(r.id), r.must_change_password === true]) : []);
+                const parentRows = parentIds.length ? (await pool.query(
+                    'SELECT id, must_change_password, last_login_at, last_login_client, login_count FROM users WHERE id = ANY($1::int[])', [parentIds])).rows : [];
+                const parentPwd = new Map(parentRows.map(r => [Number(r.id), r.must_change_password === true]));
+                const parentLogin = new Map(parentRows.map(r => [Number(r.id), r]));
                 for (const u of users) {
                     if (String(u.role).toLowerCase() === 'student') {
                         u.course_grades = gradeMap.get(u.id) || [];
                         u.batch_names = batchMap.get(u.id) || [];
                         u.last_paid = paidMap.get(u.id) || null;
                         u.default_password = u.parent_id ? (parentPwd.get(Number(u.parent_id)) ?? false) : u.must_change_password === true;
+                        const login = u.parent_id ? (parentLogin.get(Number(u.parent_id)) || {}) : u;
+                        u.app_last_login_at = login.last_login_at || null;
+                        u.app_last_login_client = login.last_login_client || null;
+                        u.app_login_count = Number(login.login_count || 0);
                     }
                 }
             }
@@ -4122,6 +4216,27 @@ Please review and approve this registration in the admin panel.`;
     });
 
     // Restore user
+    // Office approves a self-registered family: the student (and the parent
+    // login made with them) become active and the family is told to sign in.
+    app.post('/api/users/:id/approve', ensureAdmin, async (req, res) => {
+        try {
+            const u = (await pool.query('SELECT * FROM users WHERE id = $1 AND is_deleted = false', [req.params.id])).rows[0];
+            if (!u) return res.status(404).json({ message: 'Student not found.' });
+            const ids = [Number(u.id)];
+            if (u.parent_id) ids.push(Number(u.parent_id));
+            const siblings = (await pool.query(`SELECT id FROM users WHERE parent_id = $1 AND is_deleted = false AND LOWER(COALESCE(status, '')) = 'pending'`, [u.parent_id || u.id])).rows;
+            for (const sbl of siblings) ids.push(Number(sbl.id));
+            await pool.query(`UPDATE users SET status = 'active', updated_at = NOW() WHERE id = ANY($1::int[]) AND LOWER(COALESCE(status, '')) = 'pending'`, [ids]);
+            res.json({ ok: true, activated: ids.length });
+            try {
+                await notifyAboutStudent(u.id, 'Welcome to Nadanaloga!', `Your registration is approved. Sign in with your phone number and the password you chose. We will contact you about a free demo class and timings.`, 'registration.welcome');
+            } catch (e) { console.error('[Approve] notify failed:', e.message); }
+        } catch (error) {
+            console.error('Error approving sign-up:', error);
+            res.status(500).json({ message: 'Server error approving the sign-up.' });
+        }
+    });
+
     app.post('/api/users/:id/reset-password', ensureAdmin, async (req, res) => {
         try {
             const u = (await pool.query('SELECT id, role, contact_number FROM users WHERE id = $1 AND is_deleted = false', [req.params.id])).rows[0];
@@ -7387,6 +7502,29 @@ Please review and approve this registration in the admin panel.`;
         }
     });
 
+    // Audit log, newest first, with simple filters. Super admin only.
+    app.get('/api/admin/audit', ensureSuperAdmin, async (req, res) => {
+        try {
+            const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+            const offset = Math.max(0, Number(req.query.offset) || 0);
+            const where = ['true'];
+            const params = [];
+            if (req.query.q) { params.push(`%${String(req.query.q).trim()}%`); where.push(`(actor_name ILIKE $${params.length} OR action ILIKE $${params.length} OR target ILIKE $${params.length} OR route ILIKE $${params.length})`); }
+            if (req.query.actor_id) { params.push(Number(req.query.actor_id)); where.push(`actor_id = $${params.length}`); }
+            if (/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || ''))) { params.push(String(req.query.from)); where.push(`at >= ($${params.length}::date)::timestamptz - INTERVAL '5 hours 30 minutes'`); }
+            if (/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to || ''))) { params.push(String(req.query.to)); where.push(`at < ($${params.length}::date + 1)::timestamptz - INTERVAL '5 hours 30 minutes'`); }
+            if (req.query.failed === '1') where.push('status >= 400');
+            params.push(limit); params.push(offset);
+            const rows = (await pool.query(
+                `SELECT id, at, actor_id, actor_name, actor_role, method, route, action, target, status, ip, client, details
+                   FROM audit_log WHERE ${where.join(' AND ')} ORDER BY id DESC LIMIT $${params.length - 1} OFFSET $${params.length}`, params)).rows;
+            res.json({ rows, limit, offset });
+        } catch (error) {
+            console.error('Error reading audit log:', error);
+            res.status(500).json({ message: 'Server error reading the audit log.' });
+        }
+    });
+
     // Overseas fee list: monthly fee per currency and course (optionally per grade).
     app.get('/api/overseas-fees', ensureAdmin, async (req, res) => {
         try {
@@ -8336,6 +8474,21 @@ Please review and approve this registration in the admin panel.`;
                     course_places: enrolments.total },
                 enrolments,
                 unmarked: { count: unmarked.length, classes: unmarked },
+                signups_pending: (await pool.query(`SELECT COUNT(*)::int AS n FROM users WHERE is_deleted = false AND LOWER(COALESCE(status, '')) = 'pending' AND LOWER(role) = 'student'`)).rows[0].n,
+                app_usage: await (async () => {
+                    // A student "uses the app" when the family's login (the parent's
+                    // row for a child, else their own) has signed in at least once.
+                    const r = (await pool.query(`
+                        SELECT COUNT(*)::int AS students,
+                               COUNT(*) FILTER (WHERE COALESCE(p.last_login_at, s.last_login_at) IS NOT NULL)::int AS signed_in,
+                               COUNT(*) FILTER (WHERE COALESCE(p.last_login_at, s.last_login_at) >= NOW() - INTERVAL '30 days')::int AS active_30d,
+                               COUNT(*) FILTER (WHERE COALESCE(p.last_login_client, s.last_login_client) = 'android')::int AS android,
+                               COUNT(*) FILTER (WHERE COALESCE(p.last_login_client, s.last_login_client) = 'iphone')::int AS iphone,
+                               COUNT(*) FILTER (WHERE s.registered_via IN ('app', 'website'))::int AS self_registered
+                          FROM users s LEFT JOIN users p ON p.id = s.parent_id
+                         WHERE LOWER(s.role) = 'student' AND s.is_deleted = false AND (s.status IS NULL OR LOWER(s.status) = 'active')`)).rows[0];
+                    return r;
+                })(),
                 leave_requests: await (async () => {
                     const rows = (await pool.query(`${LEAVE_SELECT} WHERE l.status = 'pending' ORDER BY l.from_date, l.id LIMIT 20`)).rows;
                     return { pending: rows.length, list: rows.map(r => ({ id: r.id, kind: r.kind, person_name: r.person_name, from_date: r.from_date, to_date: r.to_date, reason: r.reason })) };

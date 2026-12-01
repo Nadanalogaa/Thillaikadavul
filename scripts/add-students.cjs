@@ -201,8 +201,8 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
             const r = await client.query(
                 `INSERT INTO users (name, email, password, role, status, class_preference, dob, contact_number, address,
                                     date_of_joining, courses, father_name, standard, school_name, user_id, parent_id,
-                                    display_name, is_primary, must_change_password, grade)
-                 VALUES ($1,$2,$3,$4,'active',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,true,$18) RETURNING id`,
+                                    display_name, is_primary, must_change_password, grade, registered_via)
+                 VALUES ($1,$2,$3,$4,'active',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,true,$18,'import') RETURNING id`,
                 [u.name, email, passwordHash, u.role, u.mode || 'Offline', u.dob || null, u.phone || null, u.address || null,
                  JOINED, JSON.stringify(u.courses || []), u.father_name || null,
                  u.standard ? u.standard.slice(0, 50) : null, u.standard && u.standard.length > 50 ? u.standard : null,

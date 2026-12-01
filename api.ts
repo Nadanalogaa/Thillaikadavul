@@ -238,6 +238,10 @@ export const loginUser = async (email: string, password: string): Promise<User> 
       students: user.students || [],  // Add students array for parent accounts
       mustChangePassword: user.must_change_password === true,
       defaultPassword: user.default_password === true,
+      registeredVia: user.registered_via || null,
+      appLastLoginAt: user.app_last_login_at || null,
+      appLastLoginClient: user.app_last_login_client || null,
+      appLoginCount: Number(user.app_login_count || 0),
       // Super admin can delete; staff admins (role Admin) cannot.
       isSuperAdmin: user.is_super_admin === true,
       // Every switchable profile behind this login (grouped by phone number).

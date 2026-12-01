@@ -31,6 +31,7 @@ const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose }) => {
         ...(isSuperAdmin() ? [
             { name: 'Accounts', path: '/admin/accounts', icon: FeesIcon },
             { name: 'Staff admins', path: '/admin/staff-admins', icon: UsersIcon },
+            { name: 'Audit log', path: '/admin/audit-log', icon: CalendarIcon },
         ] : []),
         { name: 'Demo Bookings', path: '/admin/demo-bookings', icon: DemoClassIcon },
         { name: 'Events', path: '/admin/events', icon: CalendarIcon },

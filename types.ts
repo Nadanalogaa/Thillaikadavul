@@ -212,6 +212,12 @@ export interface User {
   mustChangePassword?: boolean;
   /** Students list: the family's login is still on the default password (never signed in / not changed). */
   defaultPassword?: boolean;
+  /** How the account was made: admin / app / website / import (null = before tracking). */
+  registeredVia?: string | null;
+  /** The family's login (parent row for a child): last sign-in and from which client. */
+  appLastLoginAt?: string | null;
+  appLastLoginClient?: string | null;
+  appLoginCount?: number;
   /** Every switchable profile behind this login (grouped by phone number). */
   profiles?: UserProfile[];
   /** Set client-side once the user has picked a profile this session. */

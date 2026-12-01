@@ -60,6 +60,8 @@ class ApiClient {
         receiveTimeout: const Duration(seconds: 15),
         sendTimeout: const Duration(seconds: 15),
         headers: {
+          // Lets the server count app sign-ins (Android vs the iPhone web app).
+          'X-Nadanaloga-Client': kIsWeb ? 'app-web' : 'app',
           'Content-Type': 'application/json',
           'Accept': 'application/json',
         },

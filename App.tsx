@@ -21,6 +21,7 @@ import LeavePage from './pages/student/LeavePage';
 import TeacherLeavePage from './pages/teacher/TeacherLeavePage';
 import LeaveRequestsPage from './pages/admin/LeaveRequestsPage';
 import TimetablePage from './pages/admin/TimetablePage';
+import AuditLogPage from './pages/admin/AuditLogPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
 import AdminCoursesPage from './pages/admin/CoursesPage';
 import ExpensesPage from './pages/admin/ExpensesPage';
@@ -285,6 +286,7 @@ function App() {
             <Route path="/admin/attendance" element={<AdminProtectedRoute><AttendancePage /></AdminProtectedRoute>} />
             <Route path="/admin/leave-requests" element={<AdminProtectedRoute><LeaveRequestsPage /></AdminProtectedRoute>} />
             <Route path="/admin/timetable" element={<AdminProtectedRoute><TimetablePage /></AdminProtectedRoute>} />
+            <Route path="/admin/audit-log" element={<AdminProtectedRoute><AuditLogPage /></AdminProtectedRoute>} />
             <Route path="/admin/notifications" element={<AdminProtectedRoute><NotificationSettingsPage /></AdminProtectedRoute>} />
             <Route path="/admin/app-update" element={<AdminProtectedRoute><AppUpdatePage /></AdminProtectedRoute>} />
             <Route path="/admin/courses" element={<AdminProtectedRoute><AdminCoursesPage /></AdminProtectedRoute>} />

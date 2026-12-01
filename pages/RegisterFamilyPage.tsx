@@ -152,20 +152,16 @@ const RegisterFamilyPage: React.FC<{ onLoginNeeded: (email: string) => void }> =
                 <div className={`${card} w-full max-w-lg p-8 text-center`}>
                     <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-green-100 text-green-600 dark:bg-green-900/40 dark:text-green-300"><Check className="h-8 w-8" /></div>
                     <h1 className={`mt-4 text-2xl font-bold ${strong}`}>Welcome to Nadanaloga, {name.split(' ')[0]}!</h1>
-                    <p className={`mt-2 text-sm ${muted}`}>Your account is ready for {done.names.join(', ')}.</p>
+                    <p className={`mt-2 text-sm ${muted}`}>We have your registration for {done.names.join(', ')}. The academy will review it and call you; you can sign in once it is approved.</p>
                     <div className={`mt-6 rounded-xl p-4 text-left text-sm ${dark ? 'bg-gray-900/60' : 'bg-indigo-50'}`}>
                         <p className={`font-semibold ${strong}`}>What happens next</p>
                         <ol className={`mt-2 list-decimal space-y-1 pl-5 ${dark ? 'text-gray-300' : 'text-gray-700'}`}>
-                            <li>We call or WhatsApp you within a day to fix a <b>free demo class</b>.</li>
+                            <li>The academy checks your registration (usually the same day) and calls or WhatsApps you to fix a <b>free demo class</b>.</li>
                             <li>After the demo, we place {done.names.length === 1 ? done.names[0] : 'each learner'} in a batch and confirm the timings.</li>
                             <li>Fees start only once classes begin{abroad ? `, billed in ${info.currency} and paid online by card` : ''}.</li>
                         </ol>
                     </div>
-                    <p className={`mt-5 text-sm ${muted}`}>Sign in with your phone number <b>{done.phone}</b> or email <b>{done.login}</b>, on this website or the Nadanaloga app.</p>
-                    <button type="button" onClick={() => onLoginNeeded(done.login)}
-                        className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700">
-                        Sign in now <ArrowRight className="h-4 w-4" />
-                    </button>
+                    <p className={`mt-5 text-sm ${muted}`}>Once approved, sign in with your phone number <b>{done.phone}</b> or email <b>{done.login}</b>, on this website or the Nadanaloga app.</p>
                 </div>
             </div>
         );

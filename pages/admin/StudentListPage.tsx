@@ -59,6 +59,8 @@ const StudentListPage: React.FC = () => {
     const [gradeFilter, setGradeFilter] = useState('');
     const [discountFilter, setDiscountFilter] = useState(''); // '', 'yes', 'no'
     const [passwordFilter, setPasswordFilter] = useState(''); // '', 'default', 'own'
+    const [addedFilter, setAddedFilter] = useState(() => new URLSearchParams(window.location.search).get('added') || ''); // '', 'admin', 'self', 'import', 'pending'
+    const [appFilter, setAppFilter] = useState(() => new URLSearchParams(window.location.search).get('app') || ''); // '', 'yes', 'never'
     // ?course=<name> opens the list filtered to that course (dashboard course tiles).
     const [courseFilters, setCourseFilters] = useState<string[]>(() => {
         const c = new URLSearchParams(window.location.search).get('course');
@@ -212,6 +214,12 @@ const StudentListPage: React.FC = () => {
             }
             if (passwordFilter === 'default' && !student.defaultPassword) return false;
             if (passwordFilter === 'own' && student.defaultPassword) return false;
+            if (addedFilter === 'admin' && student.registeredVia !== 'admin') return false;
+            if (addedFilter === 'self' && student.registeredVia !== 'app' && student.registeredVia !== 'website') return false;
+            if (addedFilter === 'import' && student.registeredVia !== 'import') return false;
+            if (addedFilter === 'pending' && String(student.status || '').toLowerCase() !== 'pending') return false;
+            if (appFilter === 'yes' && !student.appLastLoginAt) return false;
+            if (appFilter === 'never' && student.appLastLoginAt) return false;
             
             if (courseFilters.length > 0) {
                 if (!student.courses || student.courses.length === 0) return false;
@@ -278,7 +286,7 @@ const StudentListPage: React.FC = () => {
         }
 
         return processStudents;
-    }, [students, searchQuery, gradeFilter, discountFilter, passwordFilter, preferenceFilter, courseFilters, batchFilter, sortConfig, batches, studentBatchEnrollments]);
+    }, [students, searchQuery, gradeFilter, discountFilter, passwordFilter, addedFilter, appFilter, preferenceFilter, courseFilters, batchFilter, sortConfig, batches, studentBatchEnrollments]);
 
     const areAllVisibleSelected = useMemo(() =>
         filteredAndSortedStudents.length > 0 &&
@@ -295,6 +303,18 @@ const StudentListPage: React.FC = () => {
 
 
     const handleEditUser = (user: User) => setEditingUser(user);
+
+    // A self-registered family waits here until the office approves it (or
+    // trashes it as a duplicate); approval activates them and tells them.
+    const approveStudent = async (user: User) => {
+        if (!window.confirm(`Approve ${user.name}'s sign-up? They become an active student and the family is told they can sign in.`)) return;
+        try {
+            const r = await fetch(`/api/users/${user.id}/approve`, { method: 'POST', credentials: 'include' });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.message || 'Could not approve.');
+            await fetchData();
+        } catch (e) { alert(e instanceof Error ? e.message : 'Could not approve.'); }
+    };
 
     const handleDeleteUser = async (userId: string) => {
         if (window.confirm('Are you sure you want to move this student to the trash?')) {
@@ -531,13 +551,25 @@ const StudentListPage: React.FC = () => {
                         <option value="default">Default password</option>
                         <option value="own">Own password set</option>
                     </select>
+                    <select id="added-filter" aria-label="Added by" value={addedFilter} onChange={e => setAddedFilter(e.target.value)} className={`form-select h-9 rounded-lg border-gray-300 py-1 pl-3 pr-8 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white ${addedFilter ? 'border-indigo-400 bg-indigo-50 text-indigo-800' : ''}`}>
+                        <option value="">Added by anyone</option>
+                        <option value="pending">Awaiting approval</option>
+                        <option value="self">Self-registered</option>
+                        <option value="admin">Added by admin</option>
+                        <option value="import">Imported</option>
+                    </select>
+                    <select id="app-filter" aria-label="App use" value={appFilter} onChange={e => setAppFilter(e.target.value)} className={`form-select h-9 rounded-lg border-gray-300 py-1 pl-3 pr-8 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white ${appFilter ? 'border-indigo-400 bg-indigo-50 text-indigo-800' : ''}`}>
+                        <option value="">App use: any</option>
+                        <option value="yes">Has signed in</option>
+                        <option value="never">Never signed in</option>
+                    </select>
                     <select id="pref-filter" aria-label="Class mode" value={preferenceFilter} onChange={e => setPreferenceFilter(e.target.value)} className={`form-select h-9 rounded-lg border-gray-300 py-1 pl-3 pr-8 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white ${preferenceFilter ? 'border-indigo-400 bg-indigo-50 text-indigo-800' : ''}`}>
                         <option value="">Online &amp; offline</option>
                         <option value={ClassPreference.Online}>Online</option>
                         <option value={ClassPreference.Offline}>Offline</option>
                     </select>
                     {(() => {
-                        const active = [searchQuery, gradeFilter, discountFilter, passwordFilter, preferenceFilter, batchFilter].filter(Boolean).length + (courseFilters.length ? 1 : 0);
+                        const active = [searchQuery, gradeFilter, discountFilter, passwordFilter, addedFilter, appFilter, preferenceFilter, batchFilter].filter(Boolean).length + (courseFilters.length ? 1 : 0);
                         return active > 0 ? (
                             <button type="button" onClick={() => { setSearchQuery(''); setGradeFilter(''); setDiscountFilter(''); setPreferenceFilter(''); setBatchFilter(''); setCourseFilters([]); }}
                                 className="h-9 rounded-lg px-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-300">Clear ({active})</button>
@@ -601,7 +633,13 @@ const StudentListPage: React.FC = () => {
                                                             <span key={c} className="rounded-md bg-gray-100 px-1.5 py-0.5 text-xs text-gray-700 dark:bg-gray-700 dark:text-gray-200">{c} <span className="text-amber-600">· no grade</span></span>
                                                         )) : <span className="text-xs text-gray-400">No course</span>}
                                                     </div>
-                                                    <div className="mt-1 text-[11px] text-gray-400">Joined {user.dateOfJoining ? new Date(user.dateOfJoining).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</div>
+                                                    <div className="mt-1 text-[11px] text-gray-400">
+                                                        Joined {user.dateOfJoining ? new Date(user.dateOfJoining).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                                                        {user.registeredVia && ` · ${({ admin: 'added by admin', app: 'self-registered (app)', website: 'self-registered (website)', import: 'imported' } as Record<string, string>)[user.registeredVia] || user.registeredVia}`}
+                                                    </div>
+                                                    {String(user.status || '').toLowerCase() === 'pending' && (
+                                                        <button type="button" onClick={() => approveStudent(user)} className="mt-1 rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700">Approve sign-up</button>
+                                                    )}
                                                 </td>
                                                 <td className="min-w-[10rem] px-3 py-2.5 align-top">
                                                     {enrollments.length ? (
@@ -619,6 +657,11 @@ const StudentListPage: React.FC = () => {
                                                 {user.contactNumber ? <a href={`tel:${user.contactNumber}`} className="hover:text-brand-primary">{user.contactNumber}</a> : '—'}
                                                 <span className={`block text-[11px] ${user.defaultPassword ? 'text-amber-600' : 'text-gray-400'}`} title={user.defaultPassword ? 'The family has not set its own password yet (signs in with nadanaloga123)' : 'The family has set its own password'}>
                                                     {user.defaultPassword ? 'Default password' : 'Own password'}
+                                                </span>
+                                                <span className={`block text-[11px] ${user.appLastLoginAt ? 'text-emerald-600' : 'text-gray-400'}`}>
+                                                    {user.appLastLoginAt
+                                                        ? `Signed in ${new Date(user.appLastLoginAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}${user.appLastLoginClient ? ` · ${({ android: 'Android', iphone: 'iPhone', website: 'web' } as Record<string, string>)[user.appLastLoginClient] || user.appLastLoginClient}` : ''}`
+                                                        : 'Never signed in'}
                                                 </span>
                                             </td>
                                                 <td className="px-3 py-2.5 align-top"><select value={user.status || 'Active'} onChange={(e) => handleStatusChange(user.id, e.target.value as UserStatus, user.name)}
