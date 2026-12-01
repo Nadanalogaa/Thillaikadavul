@@ -7530,53 +7530,70 @@ Please review and approve this registration in the admin panel.`;
     });
 
     // Monthly summary for a batch (admin): one row per student.
+    // Attendance report for one batch or every batch, for a calendar month
+    // (month=YYYY-MM) or any range (from, to). Excused (approved leave) is
+    // shown but counts as neither present nor absent in the percentage.
+    const attendanceReportFor = async (batch, from, to) => {
+        const sessions = (await pool.query(
+            `SELECT id, batch_id, status, cancel_reason, makeup_for, compensated_by,
+                    to_char(session_date, 'YYYY-MM-DD') AS session_date
+             FROM class_sessions
+             WHERE batch_id = $1 AND session_date BETWEEN $2 AND $3
+             ORDER BY class_sessions.session_date`,
+            [batch.id, from, to]
+        )).rows;
+        const ids = Array.isArray(batch.student_ids) ? batch.student_ids : [];
+        const students = ids.length === 0 ? [] : (await pool.query(
+            'SELECT id, COALESCE(display_name, name) AS name FROM users WHERE id = ANY($1) AND is_deleted = false ORDER BY name', [ids]
+        )).rows;
+        const marks = sessions.length === 0 ? [] : (await pool.query(
+            'SELECT session_id, student_id, status FROM attendance WHERE session_id = ANY($1)',
+            [sessions.map(s => s.id)]
+        )).rows;
+        const held = sessions.filter(s => s.status !== 'cancelled');
+        return {
+            batch_id: Number(batch.id), batch_name: batch.batch_name, course_name: batch.course_name || null, teacher_name: batch.teacher_name || null,
+            sessions: sessions.map(s => ({ id: s.id, date: s.session_date, status: s.status, cancel_reason: s.cancel_reason })),
+            students: students.map(st => {
+                const mine = marks.filter(m => String(m.student_id) === String(st.id) && held.some(h => h.id === m.session_id));
+                const present = mine.filter(m => m.status === 'present').length;
+                const late = mine.filter(m => m.status === 'late').length;
+                const absent = mine.filter(m => m.status === 'absent').length;
+                const excused = mine.filter(m => m.status === 'excused').length;
+                const counted = present + late + absent;
+                return {
+                    id: String(st.id), name: st.name, present, absent, late, excused,
+                    // Late counts as attended; excused (leave) is left out.
+                    percentage: counted ? Math.round(((present + late) / counted) * 100) : null,
+                    classes: counted,
+                    marks: mine.map(m => ({ session_id: m.session_id, status: m.status })),
+                };
+            }),
+        };
+    };
     app.get('/api/attendance/report', ensureAdmin, async (req, res) => {
         try {
-            const { batch_id, month } = req.query; // month = YYYY-MM
-            if (!batch_id || !month) return res.status(400).json({ message: 'batch_id and month are required.' });
-            const from = `${month}-01`;
-            const to = new Date(new Date(`${from}T12:00:00`).getFullYear(), new Date(`${from}T12:00:00`).getMonth() + 1, 0)
-                .toISOString().slice(0, 10);
-            const sessions = (await pool.query(
-                `SELECT id, batch_id, status, cancel_reason, makeup_for, compensated_by,
-                        to_char(session_date, 'YYYY-MM-DD') AS session_date
-                 FROM class_sessions
-                 WHERE batch_id = $1 AND session_date BETWEEN $2 AND $3
-                 ORDER BY class_sessions.session_date`,
-                [batch_id, from, to]
-            )).rows;
-            const batch = (await pool.query('SELECT * FROM batches WHERE id = $1', [batch_id])).rows[0];
-            const ids = Array.isArray(batch?.student_ids) ? batch.student_ids : [];
-            const students = ids.length === 0 ? [] : (await pool.query(
-                'SELECT id, name FROM users WHERE id = ANY($1) AND is_deleted = false ORDER BY name', [ids]
-            )).rows;
-            const marks = sessions.length === 0 ? [] : (await pool.query(
-                'SELECT session_id, student_id, status FROM attendance WHERE session_id = ANY($1)',
-                [sessions.map(s => s.id)]
-            )).rows;
-            const held = sessions.filter(s => s.status !== 'cancelled');
-            res.json({
-                month, from, to,
-                sessions: sessions.map(s => ({
-                    id: s.id, date: s.session_date, status: s.status, cancel_reason: s.cancel_reason,
-                })),
-                students: students.map(st => {
-                    const mine = marks.filter(m => String(m.student_id) === String(st.id));
-                    const present = mine.filter(m => m.status === 'present').length;
-                    const late = mine.filter(m => m.status === 'late').length;
-                    const counted = mine.filter(m => held.some(h => h.id === m.session_id)).length;
-                    return {
-                        id: String(st.id), name: st.name,
-                        present,
-                        absent: mine.filter(m => m.status === 'absent').length,
-                        late,
-                        // Late counts as attended for the percentage.
-                        percentage: counted ? Math.round(((present + late) / counted) * 100) : null,
-                        classes: counted,
-                        marks: mine.map(m => ({ session_id: m.session_id, status: m.status })),
-                    };
-                }),
-            });
+            const { batch_id, month } = req.query; // month = YYYY-MM, or from/to = YYYY-MM-DD
+            let from, to;
+            if (/^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || '')) && /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to || ''))) {
+                from = String(req.query.from); to = String(req.query.to);
+                if (to < from) return res.status(400).json({ message: 'The end date is before the start date.' });
+            } else if (/^\d{4}-\d{2}$/.test(String(month || ''))) {
+                from = `${month}-01`;
+                const d0 = new Date(`${from}T12:00:00`);
+                to = toDateStr(new Date(d0.getFullYear(), d0.getMonth() + 1, 0)); // last day of that month, local
+            } else return res.status(400).json({ message: 'Choose a month or a date range.' });
+            if (!batch_id) return res.status(400).json({ message: 'Choose a batch, or all batches.' });
+            if (String(batch_id) === 'all') {
+                const batches = await batchRowsWhere('true', []);
+                const reports = [];
+                for (const b of batches) reports.push(await attendanceReportFor(b, from, to));
+                return res.json({ month: month || null, from, to, batches: reports.filter(r => r.sessions.length || r.students.length) });
+            }
+            const batch = (await batchRowsWhere('b.id = $1', [batch_id]))[0];
+            if (!batch) return res.status(404).json({ message: 'Batch not found.' });
+            const r = await attendanceReportFor(batch, from, to);
+            res.json({ month: month || null, from, to, ...r });
         } catch (error) {
             console.error('Error building attendance report:', error);
             res.status(500).json({ message: 'Server error building the attendance report.' });

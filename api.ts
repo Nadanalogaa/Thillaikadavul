@@ -2152,18 +2152,27 @@ export const scheduleMakeup = (cancelledSessionId: number, date: string, startTi
     body: JSON.stringify({ cancelled_session_id: cancelledSessionId, date, start_time: startTime, end_time: endTime }),
   });
 
-export interface AttendanceReport {
-  month: string;
+export interface AttendanceReportStudent {
+  id: string; name: string; present: number; absent: number; late: number; excused?: number;
+  classes: number; percentage: number | null;
+  marks: { session_id: number; status: string }[];
+}
+export interface AttendanceReportBatch {
+  batch_id: number; batch_name: string; course_name?: string | null; teacher_name?: string | null;
   sessions: { id: number; date: string; status: string; cancel_reason?: string | null }[];
-  students: {
-    id: string; name: string; present: number; absent: number; late: number;
-    classes: number; percentage: number | null;
-    marks: { session_id: number; status: string }[];
-  }[];
+  students: AttendanceReportStudent[];
+}
+/** One batch (sessions + students at the top level) or, with batch 'all', one entry per batch. */
+export interface AttendanceReport extends Partial<AttendanceReportBatch> {
+  month: string | null;
+  from: string;
+  to: string;
+  batches?: AttendanceReportBatch[];
 }
 
-export const getAttendanceReport = (batchId: string, month: string): Promise<AttendanceReport> =>
-  attendanceFetch(`/report?batch_id=${batchId}&month=${month}`);
+/** A month (YYYY-MM) or a range; batchId 'all' for every batch. */
+export const getAttendanceReport = (batchId: string, month: string, range?: { from: string; to: string }): Promise<AttendanceReport> =>
+  attendanceFetch(range ? `/report?batch_id=${batchId}&from=${range.from}&to=${range.to}` : `/report?batch_id=${batchId}&month=${month}`);
 
 /** Puts a batch under a teacher (pass null to leave it unassigned). */
 export const setBatchTeacher = async (batchId: string, teacherId: string | null): Promise<void> => {

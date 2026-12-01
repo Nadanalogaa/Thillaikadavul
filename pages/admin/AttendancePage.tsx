@@ -5,7 +5,7 @@ import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import {
     getAttendanceClasses, getAttendanceRoster, markAttendance, cancelClass,
     getMakeups, getAttendanceReport, getBatches,
-    type AttendanceClass, type AttendanceRoster, type AttendanceReport,
+    type AttendanceClass, type AttendanceRoster, type AttendanceReport, type AttendanceReportBatch,
 } from '../../api';
 import MakeupsPanel from '../../components/attendance/MakeupsPanel';
 import AttendanceOverview from '../../components/attendance/AttendanceOverview';
@@ -72,6 +72,10 @@ const AttendancePage: React.FC<{ teacher?: boolean }> = ({ teacher = false }) =>
     const [reportBatch, setReportBatch] = useState('');
     const [month, setMonth] = useState(monthIso());
     const [report, setReport] = useState<AttendanceReport | null>(null);
+    // Monthly report: a calendar month, or any from–to range.
+    const [rangeMode, setRangeMode] = useState<'month' | 'range'>('month');
+    const [rangeFrom, setRangeFrom] = useState(() => `${monthIso()}-01`);
+    const [rangeTo, setRangeTo] = useState(todayIso());
 
     const [openMakeups, setOpenMakeups] = useState(0);
 
@@ -148,30 +152,39 @@ const AttendancePage: React.FC<{ teacher?: boolean }> = ({ teacher = false }) =>
 
     const runReport = async () => {
         if (!reportBatch) return;
+        if (rangeMode === 'range' && (!rangeFrom || !rangeTo || rangeTo < rangeFrom)) { setError('Choose a valid from and to date.'); return; }
         setLoading(true);
         setError('');
         try {
-            setReport(await getAttendanceReport(reportBatch, month));
+            setReport(await getAttendanceReport(reportBatch, month, rangeMode === 'range' ? { from: rangeFrom, to: rangeTo } : undefined));
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Could not build the report');
         } finally {
             setLoading(false);
         }
     };
+    // Every batch section of the report (one for a single batch).
+    const reportSections = useMemo<AttendanceReportBatch[]>(() => {
+        if (!report) return [];
+        if (report.batches) return report.batches;
+        return [{ batch_id: Number(reportBatch), batch_name: batches.find(b => String(b.id) === String(reportBatch))?.name || 'Batch',
+            sessions: report.sessions || [], students: report.students || [] }];
+    }, [report, reportBatch, batches]);
 
     const csv = useMemo(() => {
         if (!report) return '';
-        const head = ['Student', 'Classes', 'Present', 'Absent', 'Late', 'Attendance %'];
-        const rows = report.students.map(s => [s.name, s.classes, s.present, s.absent, s.late, s.percentage ?? '']);
-        return [head, ...rows].map(r => r.join(',')).join('\n');
-    }, [report]);
+        const head = ['Batch', 'Student', 'Classes', 'Present', 'Absent', 'Late', 'Excused', 'Attendance %'];
+        const rows = reportSections.flatMap(sec => sec.students.map(s => [sec.batch_name, s.name, s.classes, s.present, s.absent, s.late, s.excused ?? 0, s.percentage ?? '']));
+        const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+        return [head, ...rows].map(r => r.map(esc).join(',')).join('\n');
+    }, [report, reportSections]);
 
     const downloadCsv = () => {
         const blob = new Blob([csv], { type: 'text/csv' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `attendance-${month}.csv`;
+        a.download = `attendance-${report?.from || month}-${report?.to || ''}.csv`;
         a.click();
         URL.revokeObjectURL(url);
     };
@@ -283,25 +296,51 @@ const AttendancePage: React.FC<{ teacher?: boolean }> = ({ teacher = false }) =>
                             <label className={`mb-1 block text-xs font-medium ${muted}`}>Batch</label>
                             <select value={reportBatch} onChange={e => setReportBatch(e.target.value)} className="form-select text-sm">
                                 <option value="">Choose a batch…</option>
+                                <option value="all">All batches</option>
                                 {batches.map(b => <option key={b.id} value={b.id}>{b.name} · {b.courseName}</option>)}
                             </select>
                         </div>
                         <div>
-                            <label className={`mb-1 block text-xs font-medium ${muted}`}>Month</label>
-                            <input type="month" value={month} onChange={e => setMonth(e.target.value)} className="form-input text-sm" />
+                            <label className={`mb-1 block text-xs font-medium ${muted}`}>Period</label>
+                            <div className={`flex rounded-lg border p-0.5 ${dark ? 'border-gray-600' : 'border-gray-300'}`}>
+                                {([['month', 'Month'], ['range', 'Date range']] as const).map(([k, l]) => (
+                                    <button key={k} type="button" onClick={() => setRangeMode(k)} className={`rounded-md px-3 py-1.5 text-sm font-medium ${rangeMode === k ? 'bg-brand-primary text-white' : muted}`}>{l}</button>
+                                ))}
+                            </div>
                         </div>
-                        <button onClick={runReport} disabled={!reportBatch} className="rounded-md bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-50">
-                            Show
+                        {rangeMode === 'month' ? (
+                            <div>
+                                <label className={`mb-1 block text-xs font-medium ${muted}`}>Month</label>
+                                <input type="month" value={month} onChange={e => setMonth(e.target.value)} className="form-input text-sm" />
+                            </div>
+                        ) : (
+                            <>
+                                <div>
+                                    <label className={`mb-1 block text-xs font-medium ${muted}`}>From</label>
+                                    <input type="date" value={rangeFrom} onChange={e => setRangeFrom(e.target.value)} className="form-input text-sm" />
+                                </div>
+                                <div>
+                                    <label className={`mb-1 block text-xs font-medium ${muted}`}>To</label>
+                                    <input type="date" value={rangeTo} min={rangeFrom} onChange={e => setRangeTo(e.target.value)} className="form-input text-sm" />
+                                </div>
+                            </>
+                        )}
+                        <button onClick={runReport} disabled={!reportBatch || loading} className="rounded-md bg-brand-primary px-4 py-2 text-sm font-medium text-white hover:bg-brand-dark disabled:opacity-50">
+                            {loading ? 'Loading…' : 'Show'}
                         </button>
                         {report && <button onClick={downloadCsv} className={`rounded-md border px-3 py-2 text-sm ${dark ? 'border-gray-600 text-gray-200' : 'border-gray-300 text-gray-700'}`}>Download CSV</button>}
                     </div>
 
-                    {report && (
-                        <div className={`${card} overflow-x-auto`}>
-                            <p className={`mb-3 text-sm ${muted}`}>
-                                {report.sessions.filter(s => s.status !== 'cancelled').length} classes held
-                                {report.sessions.some(s => s.status === 'cancelled') && `, ${report.sessions.filter(s => s.status === 'cancelled').length} cancelled`}
-                            </p>
+                    {report && reportSections.length === 0 && <p className={muted}>No classes or students in this period.</p>}
+                    {report && reportSections.map(sec => (
+                        <div key={sec.batch_id} className={`${card} overflow-x-auto`}>
+                            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+                                <p className={`font-semibold ${strong}`}>{sec.batch_name}{sec.course_name ? ` · ${sec.course_name}` : ''}{sec.teacher_name ? ` · ${sec.teacher_name}` : ''}</p>
+                                <p className={`text-sm ${muted}`}>
+                                    {formatDate(report.from)} – {formatDate(report.to)} · {sec.sessions.filter(s => s.status !== 'cancelled').length} classes held
+                                    {sec.sessions.some(s => s.status === 'cancelled') && `, ${sec.sessions.filter(s => s.status === 'cancelled').length} cancelled`}
+                                </p>
+                            </div>
                             <table className="min-w-full text-sm">
                                 <thead>
                                     <tr className={`text-left text-xs uppercase ${muted}`}>
@@ -310,29 +349,31 @@ const AttendancePage: React.FC<{ teacher?: boolean }> = ({ teacher = false }) =>
                                         <th className="py-2 pr-4">Present</th>
                                         <th className="py-2 pr-4">Absent</th>
                                         <th className="py-2 pr-4">Late</th>
+                                        <th className="py-2 pr-4">Excused</th>
                                         <th className="py-2">Attendance</th>
                                     </tr>
                                 </thead>
                                 <tbody className={`divide-y ${dark ? 'divide-gray-700' : 'divide-gray-200'}`}>
-                                    {report.students.map(s => (
+                                    {sec.students.map(s => (
                                         <tr key={s.id}>
                                             <td className={`py-2 pr-4 font-medium ${strong}`}>{s.name}</td>
                                             <td className="py-2 pr-4">{s.classes}</td>
                                             <td className="py-2 pr-4 text-green-600 dark:text-green-400">{s.present}</td>
                                             <td className="py-2 pr-4 text-red-600 dark:text-red-400">{s.absent}</td>
                                             <td className="py-2 pr-4 text-amber-600 dark:text-amber-400">{s.late}</td>
+                                            <td className={`py-2 pr-4 ${muted}`}>{s.excused || 0}</td>
                                             <td className={`py-2 font-medium ${s.percentage !== null && s.percentage < 75 ? 'text-amber-600 dark:text-amber-400' : strong}`}>
                                                 {s.percentage === null ? '—' : `${s.percentage}%`}
                                             </td>
                                         </tr>
                                     ))}
-                                    {report.students.length === 0 && (
-                                        <tr><td colSpan={6} className={`py-4 ${muted}`}>No students in this batch.</td></tr>
+                                    {sec.students.length === 0 && (
+                                        <tr><td colSpan={7} className={`py-4 ${muted}`}>No students in this batch.</td></tr>
                                     )}
                                 </tbody>
                             </table>
                         </div>
-                    )}
+                    ))}
                 </div>
             )}
 
