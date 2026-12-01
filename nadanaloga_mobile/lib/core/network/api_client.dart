@@ -813,6 +813,50 @@ class ApiClient {
         options: Options(validateStatus: (_) => true));
   }
 
+  // --- Leave requests ---
+
+  /// Leave requests this user may see (admin: all; teacher: her own and her
+  /// students'; family: its children's). [status] 'pending' narrows the list.
+  Future<Response> getLeaveRequests({String? status}) {
+    return _dio.get(ApiEndpoints.leaveRequests,
+        queryParameters: status == null || status.isEmpty ? null : {'status': status},
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// Ask for leave: a family passes [studentId] (one of its children); a
+  /// teacher leaves it out to ask for herself. Dates are YYYY-MM-DD.
+  Future<Response> createLeaveRequest({
+    int? studentId,
+    required String fromDate,
+    required String toDate,
+    required String reason,
+  }) {
+    return _dio.post(ApiEndpoints.leaveRequests,
+        data: {
+          if (studentId != null) 'student_id': studentId,
+          'from_date': fromDate,
+          'to_date': toDate,
+          'reason': reason,
+        },
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// Approve or decline ([action] 'approve' | 'reject') with an optional note.
+  Future<Response> decideLeaveRequest(int id, String action, {String? note}) {
+    return _dio.post(ApiEndpoints.leaveRequestDecide(id),
+        data: {
+          'action': action,
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// The requester withdraws a pending or approved request.
+  Future<Response> cancelLeaveRequest(int id) {
+    return _dio.post(ApiEndpoints.leaveRequestCancel(id),
+        options: Options(validateStatus: (_) => true));
+  }
+
   /// What version families should be running. No auth: checked at startup.
   Future<Response> getAppVersion() {
     return _dio.get(ApiEndpoints.appVersion,

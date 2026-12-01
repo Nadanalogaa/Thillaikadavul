@@ -72,6 +72,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
               id: int.tryParse('${s['id']}') ?? 0,
               name: '${s['name'] ?? 'Student'}',
               status: '${s['status'] ?? 'present'}',
+              onLeave: s['on_leave'] == true,
             )));
       _noteController.text = '${data['class_note'] ?? ''}';
       setState(() {
@@ -128,6 +129,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
   }
 
   int get _absentCount => _rows.where((r) => r.status == 'absent').length;
+  int get _excusedCount => _rows.where((r) => r.status == 'excused').length;
 
   @override
   Widget build(BuildContext context) {
@@ -229,9 +231,14 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
             if (!cancelled && _rows.isNotEmpty) ...[
               const SizedBox(height: 6),
               Text(
-                _absentCount == 0
-                    ? 'All ${_rows.length} present'
-                    : '$_absentCount of ${_rows.length} absent',
+                [
+                  _absentCount == 0
+                      ? (_excusedCount == 0
+                          ? 'All ${_rows.length} present'
+                          : '${_rows.length - _excusedCount} present')
+                      : '$_absentCount of ${_rows.length} absent',
+                  if (_excusedCount > 0) '$_excusedCount on leave',
+                ].join(' · '),
                 style: AppTextStyles.caption.copyWith(
                   color: _absentCount == 0 ? AppColors.success : AppColors.error,
                   fontWeight: FontWeight.w600,
@@ -307,7 +314,36 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
                   style: TextStyle(color: color, fontWeight: FontWeight.bold)),
             ),
             const SizedBox(width: 12),
-            Expanded(child: Text(row.name, style: AppTextStyles.bodyMedium)),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(row.name, style: AppTextStyles.bodyMedium),
+                  if (row.onLeave)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFB45309).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                            row.status == 'excused'
+                                ? 'On leave · excused'
+                                : 'On leave',
+                            style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFB45309))),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            // A student on approved leave starts as excused (none of P/L/A
+            // selected); tapping one of them overrides it.
             SegmentedButton<String>(
               style: const ButtonStyle(visualDensity: VisualDensity.compact),
               segments: const [
@@ -315,9 +351,13 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
                 ButtonSegment(value: 'late', label: Text('L'), tooltip: 'Late'),
                 ButtonSegment(value: 'absent', label: Text('A'), tooltip: 'Absent'),
               ],
-              selected: {row.status == 'excused' ? 'absent' : row.status},
+              selected: row.status == 'excused' ? const {} : {row.status},
+              emptySelectionAllowed: true,
               showSelectedIcon: false,
-              onSelectionChanged: (sel) => setState(() => row.status = sel.first),
+              onSelectionChanged: (sel) {
+                if (sel.isEmpty) return;
+                setState(() => row.status = sel.first);
+              },
             ),
           ],
         ),
@@ -330,7 +370,14 @@ class _Row {
   final int id;
   final String name;
   String status;
-  _Row({required this.id, required this.name, required this.status});
+
+  /// Approved leave covers this day: the server starts them as 'excused'.
+  final bool onLeave;
+  _Row(
+      {required this.id,
+      required this.name,
+      required this.status,
+      this.onLeave = false});
 }
 
 class _Centered extends StatelessWidget {

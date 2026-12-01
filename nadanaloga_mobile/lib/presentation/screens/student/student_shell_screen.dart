@@ -25,6 +25,7 @@ import 'book_materials_list_screen.dart';
 import 'grade_exams_list_screen.dart';
 import 'student_change_password_screen.dart';
 import '../attendance/student_attendance_screen.dart';
+import '../leave/leave_screen.dart';
 
 /// Home for a household login (students, parents, and a teacher who also has
 /// children or learns). Four tabs; the whole family is shown together, so
@@ -336,6 +337,15 @@ class _StudentMoreMenuScreen extends StatelessWidget {
               : 'Classes attended and missed',
           onTap: () => _openAttendance(context),
         ),
+      _MenuItem(
+        icon: Icons.event_busy_outlined,
+        title: 'Leave',
+        subtitle: 'Ask for leave and see what was decided',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+              builder: (_) => const LeaveScreen(mode: LeaveMode.family)),
+        ),
+      ),
       _MenuItem(
         icon: Icons.event_outlined,
         title: 'Events',

@@ -480,6 +480,12 @@ class MakeupInsights {
   int get open => owed + scheduled;
 }
 
+/// Leave requests waiting for approval.
+class LeaveInsights {
+  final int pending;
+  LeaveInsights(Map<String, dynamic> m) : pending = _int(m['pending']);
+}
+
 class AdminInsights {
   final AttendanceInsights attendance;
   final FeeInsights fees;
@@ -494,6 +500,7 @@ class AdminInsights {
   final List<ExtraBillInsight> extraBills;
   final EnrolmentInsights enrolments;
   final MakeupInsights makeups;
+  final LeaveInsights leave;
 
   const AdminInsights({
     required this.attendance,
@@ -509,6 +516,7 @@ class AdminInsights {
     required this.extraBills,
     required this.enrolments,
     required this.makeups,
+    required this.leave,
   });
 
   factory AdminInsights.fromJson(Map<String, dynamic> j) {
@@ -528,6 +536,7 @@ class AdminInsights {
       extraBills: _maps(j['extra_bills']).map(ExtraBillInsight.new).toList(),
       enrolments: EnrolmentInsights(m('counts'), m('enrolments')),
       makeups: MakeupInsights(m('makeups')),
+      leave: LeaveInsights(m('leave_requests')),
     );
   }
 

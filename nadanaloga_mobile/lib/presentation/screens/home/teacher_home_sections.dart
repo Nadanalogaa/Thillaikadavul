@@ -9,6 +9,7 @@ import '../attendance/batch_students_screen.dart';
 import '../attendance/makeups_screen.dart';
 import '../attendance/mark_attendance_screen.dart';
 import '../attendance/student_attendance_screen.dart';
+import '../leave/leave_screen.dart';
 import '../student/events_list_screen.dart';
 import '../student/grade_exams_list_screen.dart';
 import '../student/notices_list_screen.dart';
@@ -21,6 +22,7 @@ import 'home_widgets.dart';
 ///
 ///   numbers      my batches · my students · classes this week
 ///   make-ups     cancelled classes owed or scheduled (only when there are)
+///   leave        students' leave requests waiting for her (only when there are)
 ///   today        timeline with state chips and a big Mark attendance button
 ///   to mark      classes from the last week still waiting for attendance
 ///   missing      students skipping classes, with a call button
@@ -39,6 +41,9 @@ class TeacherHomeSections {
   final Future<void> Function() reload;
   final String notificationsRoute;
 
+  /// Students' leave requests waiting for her to approve or decline.
+  final int pendingLeave;
+
   TeacherHomeSections({
     required this.context,
     required this.s,
@@ -46,6 +51,7 @@ class TeacherHomeSections {
     required this.teacherName,
     required this.reload,
     required this.notificationsRoute,
+    this.pendingLeave = 0,
   });
 
   Future<void> _push(Widget screen, {bool reloadAfter = false}) async {
@@ -111,6 +117,7 @@ class TeacherHomeSections {
         ]),
       ],
       ..._makeups(),
+      ..._leave(),
       ..._today(compact),
       ..._toMark(compact),
       if (!compact) ...[
@@ -128,6 +135,9 @@ class TeacherHomeSections {
               badge: s.unmarked.isEmpty ? null : '${s.unmarked.length}'),
           HomeAction(Icons.groups_2_rounded, 'Students', AppColors.primary,
               _openTeaching),
+          HomeAction(Icons.event_busy_rounded, 'Leave', AppColors.courseDefault,
+              _openLeave,
+              badge: pendingLeave == 0 ? null : '$pendingLeave'),
           HomeAction(Icons.calendar_view_week_rounded, 'This week',
               AppColors.studentAccent, _openWeek),
           HomeAction(Icons.workspace_premium_rounded, 'Exams',
@@ -147,6 +157,26 @@ class TeacherHomeSections {
   }
 
   void _openMakeups() => _push(const MakeupsScreen(), reloadAfter: true);
+  void _openLeave() =>
+      _push(const LeaveScreen(mode: LeaveMode.teacher), reloadAfter: true);
+
+  // ---------------------------------------------------------------- leave ---
+
+  /// Her students' leave requests waiting for a decision.
+  List<Widget> _leave() {
+    if (pendingLeave == 0) return const [];
+    return [
+      HomeSection('Leave requests', action: 'Decide', onAction: _openLeave),
+      CalmLine(
+        icon: Icons.event_busy_rounded,
+        color: const Color(0xFFB45309),
+        text: pendingLeave == 1
+            ? "1 student's leave request is waiting for you"
+            : "$pendingLeave students' leave requests are waiting for you",
+        onTap: _openLeave,
+      ),
+    ];
+  }
 
   // -------------------------------------------------------------- makeups ---
 

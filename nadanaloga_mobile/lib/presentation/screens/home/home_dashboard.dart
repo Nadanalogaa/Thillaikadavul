@@ -8,6 +8,7 @@ import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/fee_format.dart';
+import '../../../data/models/leave_request_model.dart';
 import '../../../data/models/notice_model.dart';
 import '../../../di/injection_container.dart';
 import '../../bloc/auth/auth_bloc.dart';
@@ -16,6 +17,7 @@ import '../../bloc/auth/auth_state.dart';
 import '../admin/insights/dashboard_widgets.dart';
 import '../attendance/attendance_today_screen.dart';
 import '../attendance/student_attendance_screen.dart';
+import '../leave/leave_screen.dart';
 import '../student/book_materials_list_screen.dart';
 import '../student/events_list_screen.dart';
 import '../student/grade_exams_list_screen.dart';
@@ -85,6 +87,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
   TeacherSummary? _teaching;
   bool _teachingFailed = false;
 
+  /// Students' leave requests waiting for the teacher's decision (her Leave
+  /// shortcut's badge); 0 when she has none or it could not load.
+  int _pendingLeave = 0;
+
   /// Signed-in user's role.
   String? _viewerRole;
 
@@ -132,6 +138,8 @@ class _HomeDashboardState extends State<HomeDashboard> {
       teaching = await TeacherSummary.load(api);
       if (!mounted) return;
     }
+    final pendingLeave = hasTeacher ? await _loadPendingLeave(api) : 0;
+    if (!mounted) return;
     setState(() {
       _data = data;
       _family = results[1] as FamilySummary?;
@@ -140,8 +148,20 @@ class _HomeDashboardState extends State<HomeDashboard> {
         _teaching = teaching;
         _teachingFailed = teaching == null;
       }
+      _pendingLeave = pendingLeave;
       _loading = false;
     });
+  }
+
+  /// How many of her students' leave requests the teacher may decide.
+  static Future<int> _loadPendingLeave(ApiClient api) async {
+    try {
+      final r = await api.getLeaveRequests(status: 'pending');
+      if (r.statusCode != 200 || r.data is! List) return 0;
+      return LeaveRequest.listFrom(r.data).where((l) => l.canDecide).length;
+    } catch (_) {
+      return 0;
+    }
   }
 
   bool get _failed {
@@ -250,6 +270,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
       teacherName: d.teacher!.name,
       reload: _load,
       notificationsRoute: widget.notificationsRoute,
+      pendingLeave: _pendingLeave,
     );
   }
 
@@ -793,6 +814,8 @@ class _HomeDashboardState extends State<HomeDashboard> {
           badge: due && !d.allVerifying ? '!' : null),
       HomeAction(Icons.fact_check_rounded, 'Attendance', AppColors.teacherAccent,
           () => _pickAttendance(d)),
+      HomeAction(Icons.event_busy_rounded, 'Leave', AppColors.courseDefault,
+          () => _pushThenReload(const LeaveScreen(mode: LeaveMode.family))),
       HomeAction(Icons.calendar_month_rounded, 'Classes', AppColors.primary,
           () => _openBatches(d, d.students)),
       HomeAction(Icons.auto_stories_rounded, 'Materials', AppColors.courseVocal,

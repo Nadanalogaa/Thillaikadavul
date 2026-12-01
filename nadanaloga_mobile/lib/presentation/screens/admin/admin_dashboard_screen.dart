@@ -14,6 +14,7 @@ import '../../bloc/dashboard/dashboard_bloc.dart';
 import '../../bloc/dashboard/dashboard_event.dart';
 import '../../bloc/dashboard/dashboard_state.dart';
 import '../attendance/makeups_screen.dart';
+import '../leave/leave_screen.dart';
 import 'fees/extra_bill_detail_screen.dart';
 import 'fees/extra_bill_form_screen.dart';
 import 'insights/dashboard_widgets.dart';
@@ -329,6 +330,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   ? AppColors.primary
                   : null,
           onTap: () => _openPage(const MakeupsScreen()),
+        ),
+        AttentionItem(
+          icon: Icons.event_busy_outlined,
+          title: 'Leave requests',
+          value: d.leave.pending,
+          context: d.leave.pending == 0
+              ? 'Nothing waiting'
+              : 'Waiting for approval',
+          alert: d.leave.pending > 0 ? AppColors.warning : null,
+          onTap: () =>
+              _openPage(const LeaveScreen(mode: LeaveMode.admin)),
         ),
         AttentionItem(
           icon: Icons.trending_down,

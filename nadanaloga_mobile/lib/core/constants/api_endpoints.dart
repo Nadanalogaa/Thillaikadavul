@@ -131,6 +131,12 @@ class ApiEndpoints {
   static String attendanceForStudent(int studentId) =>
       '$apiPrefix/attendance/student/$studentId';
 
+  // Leave requests: a family asks for a child, a teacher for herself; the
+  // admin or the student's batch teacher approves or declines.
+  static const String leaveRequests = '$apiPrefix/leave-requests';
+  static String leaveRequestDecide(int id) => '$apiPrefix/leave-requests/$id/decide';
+  static String leaveRequestCancel(int id) => '$apiPrefix/leave-requests/$id/cancel';
+
   // Demo Bookings
   static const String demoBookings = '$apiPrefix/demo-bookings';
   static String demoBookingById(int id) => '$apiPrefix/demo-bookings/$id';
