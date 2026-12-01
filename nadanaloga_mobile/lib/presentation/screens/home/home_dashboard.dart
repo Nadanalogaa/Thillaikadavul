@@ -32,6 +32,7 @@ import 'dashboard_parts.dart';
 import 'home_data.dart';
 import 'home_summary.dart';
 import 'home_widgets.dart';
+import 'instagram_reels.dart';
 import 'member_detail_screen.dart';
 import 'teacher_home_sections.dart';
 
@@ -83,6 +84,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
   /// GET /api/home/summary and /api/teacher/summary. Loaded alongside the
   /// household; each can fail on its own without hiding the fees.
   FamilySummary? _family;
+  InstagramFeed? _reels;
   bool _familyFailed = false;
   TeacherSummary? _teaching;
   bool _teachingFailed = false;
@@ -122,6 +124,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
     if (_data == null) setState(() => _loading = true);
     final api = sl<ApiClient>();
     final teacher = _isTeacherLogin;
+    // Reels load on their own so a slow Instagram never holds up the home.
+    InstagramFeed.load(api).then((f) {
+      if (mounted) setState(() => _reels = f);
+    });
     final results = await Future.wait<Object?>([
       HomeData.load(api),
       FamilySummary.load(api),
@@ -230,6 +236,11 @@ class _HomeDashboardState extends State<HomeDashboard> {
           child: ListView(
             padding: EdgeInsets.zero,
             physics: const AlwaysScrollableScrollPhysics(),
+            // The cards below are pulled up over the header (Transform). The
+            // default per-item wrappers clip taps to each item's own box, which
+            // made the top 28px of the first card (e.g. "View all") dead.
+            addRepaintBoundaries: false,
+            addSemanticIndexes: false,
             children: [
               _header(user?.name ?? '', d),
               Transform.translate(
@@ -322,6 +333,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
     return [
       if (cancelled.isNotEmpty) ...[
         CancelledBand(notices: cancelled.values.toList()),
+        const SizedBox(height: 12),
+      ],
+      if (_reels != null && d.students.isNotEmpty) ...[
+        InstagramReelsStrip(feed: _reels!),
         const SizedBox(height: 12),
       ],
       if (d.students.isNotEmpty) _feeCard(d),

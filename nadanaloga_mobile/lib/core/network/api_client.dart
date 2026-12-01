@@ -262,6 +262,11 @@ class ApiClient {
     return _dio.get(ApiEndpoints.household);
   }
 
+  /// The academy's latest Instagram reels (public; the server caches them).
+  Future<Response> getInstagramReels() {
+    return _dio.get(ApiEndpoints.instagramReels);
+  }
+
   /// This month's household bill + per-student invoices for drilldown.
   Future<Response> getHouseholdFees() {
     return _dio.get(ApiEndpoints.householdFees);

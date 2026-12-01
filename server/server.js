@@ -728,6 +728,28 @@ async function startServer() {
                 console.error('[DB] ✗ Failed to create notification_settings:', error.message);
             }
 
+            // Instagram reels shown on the families' app home. Filled by
+            // syncInstagram() from the academy's own account; the cover picture
+            // is stored here so the app never loads Instagram's expiring links.
+            try {
+                await client.query(`
+                    CREATE TABLE IF NOT EXISTS instagram_media (
+                        id VARCHAR(40) PRIMARY KEY,
+                        caption TEXT,
+                        permalink TEXT,
+                        media_type VARCHAR(20),
+                        product_type VARCHAR(20),
+                        posted_at TIMESTAMPTZ,
+                        thumb BYTEA,
+                        thumb_type VARCHAR(60),
+                        hidden BOOLEAN DEFAULT false,
+                        fetched_at TIMESTAMPTZ DEFAULT NOW()
+                    )
+                `);
+            } catch (error) {
+                console.error('[DB] ✗ Failed to create instagram_media:', error.message);
+            }
+
             // Small key/value store for things an admin sets once, such as the
             // app version families should be running.
             try {
@@ -6358,6 +6380,8 @@ Please review and approve this registration in the admin panel.`;
         fee_pay_mode: 'upload',
         upi_button_id: 'thendralmadhan-1@okhdfcbank',
         upi_button_name: 'NADANALOGA NATYALAYA',
+        // Instagram reels strip on the families' app home ('true' / 'false').
+        instagram_reels_enabled: 'true',
     };
 
     const readAppSettings = async (keys) => {
@@ -6418,6 +6442,148 @@ Please review and approve this registration in the admin panel.`;
         } catch (error) {
             console.error('Error saving app settings:', error);
             res.status(500).json({ message: 'Server error saving app settings.' });
+        }
+    });
+
+    // --- Instagram reels ---------------------------------------------------
+    // The academy's own Instagram account, read with a token kept only in the
+    // server environment (INSTAGRAM_ACCESS_TOKEN). Reels are pulled hourly and
+    // stored with their cover picture; families see them on the app home and
+    // tap through to Instagram. Admin can hide a reel or turn the strip off.
+    const INSTAGRAM_ACCOUNT_ID = process.env.INSTAGRAM_ACCOUNT_ID || '17841405756443727';
+    const INSTAGRAM_PROFILE_URL = process.env.INSTAGRAM_PROFILE_URL || 'https://www.instagram.com/nadanaloga_chennai/';
+    const instagramStatus = { last_run: null, ok: null, error: null, fetched: 0, added: 0 };
+    let instagramRunning = false;
+
+    const syncInstagram = async () => {
+        const token = String(process.env.INSTAGRAM_ACCESS_TOKEN || '').trim();
+        if (!token) { instagramStatus.error = 'INSTAGRAM_ACCESS_TOKEN is not set on the server.'; instagramStatus.ok = false; return instagramStatus; }
+        if (instagramRunning) return instagramStatus;
+        instagramRunning = true;
+        try {
+            const fields = 'id,caption,media_type,media_product_type,media_url,thumbnail_url,permalink,timestamp';
+            let url = `https://graph.facebook.com/v21.0/${encodeURIComponent(INSTAGRAM_ACCOUNT_ID)}/media?fields=${fields}&limit=50&access_token=${encodeURIComponent(token)}`;
+            const items = [];
+            for (let page = 0; url && page < 3; page++) {
+                const r = await fetch(url);
+                const j = await r.json().catch(() => ({}));
+                if (!r.ok || j.error) throw new Error((j.error && j.error.message) || `Instagram answered ${r.status}`);
+                items.push(...(j.data || []));
+                url = j.paging && j.paging.next;
+            }
+            const reels = items.filter(m => m.media_product_type === 'REELS' || m.media_type === 'VIDEO');
+            const have = new Map((await pool.query('SELECT id, thumb IS NOT NULL AS has_thumb FROM instagram_media')).rows.map(r => [r.id, r.has_thumb]));
+            let added = 0;
+            for (const m of reels) {
+                let thumb = null, thumbType = null;
+                const picture = m.thumbnail_url || (m.media_type !== 'VIDEO' ? m.media_url : null);
+                if (!have.get(m.id) && picture) {
+                    try {
+                        const ir = await fetch(picture);
+                        const buf = Buffer.from(await ir.arrayBuffer());
+                        if (ir.ok && buf.length > 0 && buf.length < 3 * 1024 * 1024) { thumb = buf; thumbType = ir.headers.get('content-type') || 'image/jpeg'; }
+                    } catch (e) { console.error('[Instagram] cover download failed:', e.message); }
+                }
+                if (!have.has(m.id)) added++;
+                await pool.query(
+                    `INSERT INTO instagram_media (id, caption, permalink, media_type, product_type, posted_at, thumb, thumb_type, fetched_at)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+                     ON CONFLICT (id) DO UPDATE SET caption = EXCLUDED.caption, permalink = EXCLUDED.permalink,
+                         media_type = EXCLUDED.media_type, product_type = EXCLUDED.product_type, posted_at = EXCLUDED.posted_at,
+                         thumb = COALESCE(EXCLUDED.thumb, instagram_media.thumb), thumb_type = COALESCE(EXCLUDED.thumb_type, instagram_media.thumb_type),
+                         fetched_at = NOW()`,
+                    [m.id, m.caption || null, m.permalink || null, m.media_type || null, m.media_product_type || null, m.timestamp || null, thumb, thumbType]);
+            }
+            // Reels deleted on Instagram leave the app too (only when the
+            // account answered with a full first page, so a hiccup never wipes the list).
+            if (reels.length) {
+                await pool.query('DELETE FROM instagram_media WHERE id <> ALL($1::text[]) AND posted_at >= $2',
+                    [reels.map(m => m.id), reels[reels.length - 1].timestamp]);
+            }
+            Object.assign(instagramStatus, { last_run: new Date().toISOString(), ok: true, error: null, fetched: reels.length, added });
+        } catch (e) {
+            // Never log the token: messages from Instagram do not include it.
+            console.error('[Instagram] sync failed:', e.message);
+            Object.assign(instagramStatus, { last_run: new Date().toISOString(), ok: false, error: e.message });
+        } finally {
+            instagramRunning = false;
+        }
+        return instagramStatus;
+    };
+
+    const reelRow = (r) => ({
+        id: r.id,
+        caption: r.caption ? String(r.caption).replace(/\s+/g, ' ').trim().slice(0, 160) : '',
+        permalink: r.permalink,
+        posted_at: r.posted_at,
+        thumb_url: r.has_thumb ? `/api/instagram/thumb/${encodeURIComponent(r.id)}` : null,
+        hidden: r.hidden === true,
+    });
+
+    // Families' app: the visible reels, newest first. Public Instagram content,
+    // so no sign-in is needed (the cover pictures load as plain images).
+    app.get('/api/instagram/reels', async (req, res) => {
+        try {
+            const settings = await readAppSettings({ instagram_reels_enabled: APP_VERSION_KEYS.instagram_reels_enabled });
+            if (String(settings.instagram_reels_enabled) === 'false') return res.json({ enabled: false, profile_url: INSTAGRAM_PROFILE_URL, reels: [] });
+            const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 60, 1), 100);
+            const rows = (await pool.query(
+                `SELECT id, caption, permalink, posted_at, hidden, thumb IS NOT NULL AS has_thumb FROM instagram_media
+                  WHERE hidden = false ORDER BY posted_at DESC NULLS LAST LIMIT $1`, [limit])).rows;
+            res.set('Cache-Control', 'public, max-age=300');
+            res.json({ enabled: true, profile_url: INSTAGRAM_PROFILE_URL, reels: rows.map(reelRow) });
+        } catch (error) {
+            console.error('Error reading reels:', error);
+            res.json({ enabled: false, profile_url: INSTAGRAM_PROFILE_URL, reels: [] });
+        }
+    });
+
+    app.get('/api/instagram/thumb/:id', async (req, res) => {
+        try {
+            const r = (await pool.query('SELECT thumb, thumb_type FROM instagram_media WHERE id = $1', [req.params.id])).rows[0];
+            if (!r || !r.thumb) return res.status(404).end();
+            res.set('Content-Type', r.thumb_type || 'image/jpeg');
+            res.set('Cache-Control', 'public, max-age=604800, immutable');
+            res.set('Access-Control-Allow-Origin', '*');
+            res.send(r.thumb);
+        } catch (error) {
+            res.status(500).end();
+        }
+    });
+
+    // Admin: every stored reel (hidden ones too), the strip switch and the last sync.
+    app.get('/api/admin/instagram', ensureAdmin, async (req, res) => {
+        try {
+            const settings = await readAppSettings({ instagram_reels_enabled: APP_VERSION_KEYS.instagram_reels_enabled });
+            const rows = (await pool.query(
+                `SELECT id, caption, permalink, posted_at, hidden, thumb IS NOT NULL AS has_thumb FROM instagram_media
+                  ORDER BY posted_at DESC NULLS LAST`)).rows;
+            res.json({
+                enabled: String(settings.instagram_reels_enabled) !== 'false',
+                token_configured: !!String(process.env.INSTAGRAM_ACCESS_TOKEN || '').trim(),
+                profile_url: INSTAGRAM_PROFILE_URL,
+                status: instagramStatus,
+                reels: rows.map(reelRow),
+            });
+        } catch (error) {
+            console.error('Error reading Instagram admin view:', error);
+            res.status(500).json({ message: 'Server error reading Instagram reels.' });
+        }
+    });
+
+    app.post('/api/admin/instagram/sync', ensureAdmin, async (req, res) => {
+        const st = await syncInstagram();
+        res.status(st.ok ? 200 : 502).json(st);
+    });
+
+    app.put('/api/admin/instagram/:id', ensureAdmin, async (req, res) => {
+        try {
+            const r = await pool.query('UPDATE instagram_media SET hidden = $2 WHERE id = $1 RETURNING id', [req.params.id, req.body?.hidden === true]);
+            if (!r.rowCount) return res.status(404).json({ message: 'Reel not found.' });
+            res.json({ ok: true });
+        } catch (error) {
+            console.error('Error updating reel:', error);
+            res.status(500).json({ message: 'Server error updating the reel.' });
         }
     });
 
@@ -11061,6 +11227,10 @@ Please review and approve this registration in the admin panel.`;
         };
         setTimeout(safeRun, 60 * 1000); // 1 min after startup
         setInterval(safeRun, SIX_HOURS);
+
+        // Instagram reels: shortly after startup, then hourly.
+        setTimeout(() => syncInstagram().catch(() => {}), 30 * 1000);
+        setInterval(() => syncInstagram().catch(() => {}), 60 * 60 * 1000);
     });
 }
 

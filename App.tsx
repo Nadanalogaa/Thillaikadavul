@@ -20,6 +20,7 @@ import RegisterFamilyPage from './pages/RegisterFamilyPage';
 import LeavePage from './pages/student/LeavePage';
 import TeacherLeavePage from './pages/teacher/TeacherLeavePage';
 import LeaveRequestsPage from './pages/admin/LeaveRequestsPage';
+import InstagramReelsPage from './pages/admin/InstagramReelsPage';
 import TimetablePage from './pages/admin/TimetablePage';
 import AuditLogPage from './pages/admin/AuditLogPage';
 import AdminDashboardPage from './pages/AdminDashboardPage';
@@ -285,6 +286,7 @@ function App() {
             <Route path="/admin/batches/:batchId" element={<AdminProtectedRoute><BatchesPage /></AdminProtectedRoute>} />
             <Route path="/admin/attendance" element={<AdminProtectedRoute><AttendancePage /></AdminProtectedRoute>} />
             <Route path="/admin/leave-requests" element={<AdminProtectedRoute><LeaveRequestsPage /></AdminProtectedRoute>} />
+            <Route path="/admin/instagram" element={<AdminProtectedRoute><InstagramReelsPage /></AdminProtectedRoute>} />
             <Route path="/admin/timetable" element={<AdminProtectedRoute><TimetablePage /></AdminProtectedRoute>} />
             <Route path="/admin/audit-log" element={<AdminProtectedRoute><AuditLogPage /></AdminProtectedRoute>} />
             <Route path="/admin/notifications" element={<AdminProtectedRoute><NotificationSettingsPage /></AdminProtectedRoute>} />
