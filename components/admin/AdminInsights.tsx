@@ -47,7 +47,7 @@ export interface Insights {
     makeups?: { owed: number; scheduled: number };
     leave_requests?: { pending: number };
     signups_pending?: number;
-    app_usage?: { students: number; signed_in: number; active_30d: number; android: number; iphone: number; self_registered: number };
+    app_usage?: { students: number; signed_in: number; active_30d: number; android: number; iphone: number; self_registered: number; teachers?: number; teachers_signed_in?: number };
 }
 
 const rupees = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
@@ -259,7 +259,7 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
                         hint={data.signups_pending ? 'Self-registered, waiting for approval' : 'None waiting'} tone={data.signups_pending ? 'warn' : 'neutral'}
                         onClick={() => navigate('/admin/students?added=pending')} />
                     <Tile icon={Users} label="Using the app" value={data.app_usage ? `${data.app_usage.signed_in} / ${data.app_usage.students}` : '—'}
-                        hint={data.app_usage ? `Android ${data.app_usage.android} · iPhone ${data.app_usage.iphone} · never ${data.app_usage.students - data.app_usage.signed_in}` : ''}
+                        hint={data.app_usage ? `Android ${data.app_usage.android} · iPhone ${data.app_usage.iphone} · never ${data.app_usage.students - data.app_usage.signed_in}${data.app_usage.teachers != null ? ` · teachers ${data.app_usage.teachers_signed_in || 0}/${data.app_usage.teachers}` : ''}` : ''}
                         tone={data.app_usage && data.app_usage.students && data.app_usage.signed_in / data.app_usage.students < 0.5 ? 'warn' : 'neutral'}
                         onClick={() => navigate('/admin/students?app=never')} />
                     <Tile icon={CalendarDays} label="Leave requests" value={data.leave_requests?.pending || 0}

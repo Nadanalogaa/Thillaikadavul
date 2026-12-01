@@ -77,6 +77,10 @@ const TeacherListPage: React.FC = () => {
     const [isCourseFilterOpen, setIsCourseFilterOpen] = useState(false);
     const [courseSearch, setCourseSearch] = useState('');
     const [preferenceFilter, setPreferenceFilter] = useState('');
+    const [appFilter, setAppFilter] = useState<'' | 'yes' | 'never'>(() => {
+        const v = new URLSearchParams(window.location.search).get('app');
+        return v === 'yes' || v === 'never' ? v : '';
+    });
     const courseFilterRef = useRef<HTMLDivElement>(null);
     const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
 
@@ -140,6 +144,8 @@ const TeacherListPage: React.FC = () => {
         // Filtering
         processTeachers = processTeachers.filter(teacher => {
             if (preferenceFilter && teacher.classPreference !== preferenceFilter) return false;
+            if (appFilter === 'yes' && !teacher.appLastLoginAt) return false;
+            if (appFilter === 'never' && teacher.appLastLoginAt) return false;
 
             if (courseFilters.length > 0) {
                 if (!teacher.courseExpertise || teacher.courseExpertise.length === 0) return false;
@@ -195,7 +201,7 @@ const TeacherListPage: React.FC = () => {
         }
 
         return processTeachers;
-    }, [teachers, allUsers, searchQuery, courseFilters, preferenceFilter, sortConfig]);
+    }, [teachers, allUsers, searchQuery, courseFilters, preferenceFilter, appFilter, sortConfig]);
 
     const areAllVisibleSelected = useMemo(() =>
         filteredAndSortedTeachers.length > 0 &&
@@ -395,8 +401,13 @@ const TeacherListPage: React.FC = () => {
                         <option value={ClassPreference.Offline}>Offline</option>
                         <option value={ClassPreference.Hybrid}>Hybrid</option>
                     </select>
-                    {(searchQuery || preferenceFilter || courseFilters.length > 0) && (
-                        <button type="button" onClick={() => { setSearchQuery(''); setPreferenceFilter(''); setCourseFilters([]); }}
+                    <select aria-label="App use" value={appFilter} onChange={e => setAppFilter(e.target.value as '' | 'yes' | 'never')} className={`form-select h-9 rounded-lg border-gray-300 py-1 pl-3 pr-8 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white ${appFilter ? 'border-indigo-400 bg-indigo-50 text-indigo-800' : ''}`}>
+                        <option value="">App use: any</option>
+                        <option value="yes">Has signed in</option>
+                        <option value="never">Never signed in</option>
+                    </select>
+                    {(searchQuery || preferenceFilter || appFilter || courseFilters.length > 0) && (
+                        <button type="button" onClick={() => { setSearchQuery(''); setPreferenceFilter(''); setAppFilter(''); setCourseFilters([]); }}
                             className="h-9 rounded-lg px-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-300">Clear</button>
                     )}
                 </div>
@@ -468,7 +479,14 @@ const TeacherListPage: React.FC = () => {
                                                     ) : <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700">No batch</span>}
                                                 </td>
                                                 <td className="px-3 py-2.5 align-top font-semibold text-gray-900 dark:text-white">{assignedStudentCount}</td>
-                                                <td className="px-3 py-2.5 align-top whitespace-nowrap text-gray-700 dark:text-gray-200">{user.contactNumber ? <a href={`tel:${user.contactNumber}`} className="hover:text-brand-primary">{user.contactNumber}</a> : '—'}</td>
+                                                <td className="px-3 py-2.5 align-top whitespace-nowrap text-gray-700 dark:text-gray-200">
+                                                    {user.contactNumber ? <a href={`tel:${user.contactNumber}`} className="hover:text-brand-primary">{user.contactNumber}</a> : '—'}
+                                                    <span className={`block text-[11px] ${user.appLastLoginAt ? 'text-emerald-600' : 'text-gray-400'}`}>
+                                                        {user.appLastLoginAt
+                                                            ? `Signed in ${new Date(user.appLastLoginAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}${user.appLastLoginClient ? ` · ${({ android: 'Android', iphone: 'iPhone', website: 'web' } as Record<string, string>)[user.appLastLoginClient] || user.appLastLoginClient}` : ''}`
+                                                            : 'Never signed in'}
+                                                    </span>
+                                                </td>
                                                 <td className="px-3 py-2.5 align-top"><select value={user.status || 'Active'} onChange={(e) => handleStatusChange(user.id, e.target.value as UserStatus, user.name)}
                                                         onClick={(e) => e.stopPropagation()} aria-label="Status"
                                                         className={`form-select w-[6.5rem] rounded-lg py-1 pl-2 pr-7 text-xs ${String(user.status || 'Active').toLowerCase() === 'active' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-gray-300 text-gray-600'}`}>

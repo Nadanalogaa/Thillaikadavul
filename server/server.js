@@ -1343,6 +1343,23 @@ async function startServer() {
         next();
     });
 
+    // "Last used": families stay signed in for a year, so recording only at
+    // sign-in would show most real app users as "never signed in". Any signed-in
+    // API call stamps the login row, at most every 30 minutes per session.
+    // login_count still counts real sign-ins only.
+    app.use((req, res, next) => {
+        const me = req.session?.user;
+        if (me && me.id && req.path.startsWith('/api/') && req.path !== '/api/login' && req.path !== '/api/logout') {
+            const now = Date.now();
+            if (!req.session.seenAt || now - req.session.seenAt > 30 * 60 * 1000) {
+                req.session.seenAt = now;
+                pool.query(`UPDATE users SET last_login_at = NOW(), last_login_client = $2 WHERE id = $1`, [me.id, clientOf(req)])
+                    .catch(e => console.error('[Seen] update failed:', e.message));
+            }
+        }
+        next();
+    });
+
     // Families should not be signed out of the app. The cookie is rolling, so
     // any use renews it: opening the app once a year is enough. Admins get a
     // shorter life because their account can change everyone's data and is more
@@ -2894,6 +2911,7 @@ async function startServer() {
             req.session.profiles = profiles;
 
             req.session.user = parsedUser;
+            req.session.seenAt = Date.now();
             applySessionLength(req, parsedUser);
             res.json(parsedUser);
             pool.query(`UPDATE users SET last_login_at = NOW(), last_login_client = $2, login_count = COALESCE(login_count, 0) + 1 WHERE id = $1`,
@@ -3914,20 +3932,50 @@ Please review and approve this registration in the admin panel.`;
                 const paidMap = new Map(paidRows.rows.map(r => [r.student_id, r.last_paid]));
                 const parentIds = [...new Set(users.filter(u => u.parent_id).map(u => Number(u.parent_id)))];
                 const parentRows = parentIds.length ? (await pool.query(
-                    'SELECT id, must_change_password, last_login_at, last_login_client, login_count FROM users WHERE id = ANY($1::int[])', [parentIds])).rows : [];
+                    'SELECT id, must_change_password, contact_number FROM users WHERE id = ANY($1::int[])', [parentIds])).rows : [];
                 const parentPwd = new Map(parentRows.map(r => [Number(r.id), r.must_change_password === true]));
-                const parentLogin = new Map(parentRows.map(r => [Number(r.id), r]));
+                const parentPhone = new Map(parentRows.map(r => [Number(r.id), r.contact_number]));
+                const phoneKey = (ph) => { const d = String(ph || '').replace(/\D/g, ''); return d.length >= 7 ? d.slice(-10) : null; };
+                const usedRows = (await pool.query(
+                    `SELECT id, contact_number, last_login_at, last_login_client, login_count FROM users
+                      WHERE is_deleted = false AND last_login_at IS NOT NULL`)).rows;
+                const usedById = new Map(usedRows.map(r => [Number(r.id), r]));
+                const usedByPhone = new Map();
+                for (const r of usedRows) {
+                    const k = phoneKey(r.contact_number);
+                    if (!k) continue;
+                    const cur = usedByPhone.get(k);
+                    if (!cur) usedByPhone.set(k, { ...r, login_count: Number(r.login_count || 0) });
+                    else {
+                        cur.login_count += Number(r.login_count || 0);
+                        if (new Date(r.last_login_at) > new Date(cur.last_login_at)) { cur.last_login_at = r.last_login_at; cur.last_login_client = r.last_login_client; }
+                    }
+                }
+                const familyUse = (u) => {
+                    const c = [usedById.get(Number(u.id)), u.parent_id && usedById.get(Number(u.parent_id)),
+                               usedByPhone.get(phoneKey(u.contact_number)), u.parent_id && usedByPhone.get(phoneKey(parentPhone.get(Number(u.parent_id))))].filter(Boolean);
+                    return c.sort((a, b) => new Date(b.last_login_at) - new Date(a.last_login_at))[0] || {};
+                };
                 for (const u of users) {
                     if (String(u.role).toLowerCase() === 'student') {
                         u.course_grades = gradeMap.get(u.id) || [];
                         u.batch_names = batchMap.get(u.id) || [];
                         u.last_paid = paidMap.get(u.id) || null;
                         u.default_password = u.parent_id ? (parentPwd.get(Number(u.parent_id)) ?? false) : u.must_change_password === true;
-                        const login = u.parent_id ? (parentLogin.get(Number(u.parent_id)) || {}) : u;
+                        const login = familyUse(u);
                         u.app_last_login_at = login.last_login_at || null;
                         u.app_last_login_client = login.last_login_client || null;
                         u.app_login_count = Number(login.login_count || 0);
                     }
+                }
+            }
+            // Teachers and others sign in on their own row.
+            for (const u of users) {
+                if (String(u.role).toLowerCase() !== 'student') {
+                    u.default_password = u.must_change_password === true;
+                    u.app_last_login_at = u.last_login_at || null;
+                    u.app_last_login_client = u.last_login_client || null;
+                    u.app_login_count = Number(u.login_count || 0);
                 }
             }
 
@@ -8534,16 +8582,29 @@ Please review and approve this registration in the admin panel.`;
                 app_usage: await (async () => {
                     // A student "uses the app" when the family's login (the parent's
                     // row for a child, else their own) has signed in at least once.
+                    // Family-wide: the latest use by any login on the same phone.
                     const r = (await pool.query(`
                         SELECT COUNT(*)::int AS students,
-                               COUNT(*) FILTER (WHERE COALESCE(p.last_login_at, s.last_login_at) IS NOT NULL)::int AS signed_in,
-                               COUNT(*) FILTER (WHERE COALESCE(p.last_login_at, s.last_login_at) >= NOW() - INTERVAL '30 days')::int AS active_30d,
-                               COUNT(*) FILTER (WHERE COALESCE(p.last_login_client, s.last_login_client) = 'android')::int AS android,
-                               COUNT(*) FILTER (WHERE COALESCE(p.last_login_client, s.last_login_client) = 'iphone')::int AS iphone,
+                               COUNT(*) FILTER (WHERE l.last_login_at IS NOT NULL)::int AS signed_in,
+                               COUNT(*) FILTER (WHERE l.last_login_at >= NOW() - INTERVAL '30 days')::int AS active_30d,
+                               COUNT(*) FILTER (WHERE l.last_login_client = 'android')::int AS android,
+                               COUNT(*) FILTER (WHERE l.last_login_client = 'iphone')::int AS iphone,
                                COUNT(*) FILTER (WHERE s.registered_via IN ('app', 'website'))::int AS self_registered
                           FROM users s LEFT JOIN users p ON p.id = s.parent_id
+                          LEFT JOIN LATERAL (
+                              SELECT x.last_login_at, x.last_login_client FROM users x
+                               WHERE x.is_deleted = false AND x.last_login_at IS NOT NULL
+                                 AND (x.id = s.id OR x.id = s.parent_id
+                                      OR (LENGTH(REGEXP_REPLACE(COALESCE(s.contact_number, p.contact_number, ''), '\\D', '', 'g')) >= 7
+                                          AND RIGHT(REGEXP_REPLACE(COALESCE(x.contact_number, ''), '\\D', '', 'g'), 10)
+                                            = RIGHT(REGEXP_REPLACE(COALESCE(s.contact_number, p.contact_number, ''), '\\D', '', 'g'), 10)))
+                               ORDER BY x.last_login_at DESC LIMIT 1) l ON true
                          WHERE LOWER(s.role) = 'student' AND s.is_deleted = false AND (s.status IS NULL OR LOWER(s.status) = 'active')`)).rows[0];
-                    return r;
+                    const t = (await pool.query(`
+                        SELECT COUNT(*)::int AS teachers,
+                               COUNT(*) FILTER (WHERE last_login_at IS NOT NULL)::int AS teachers_signed_in
+                          FROM users WHERE LOWER(role) = 'teacher' AND is_deleted = false AND (status IS NULL OR LOWER(status) = 'active')`)).rows[0];
+                    return { ...r, ...t };
                 })(),
                 leave_requests: await (async () => {
                     const rows = (await pool.query(`${LEAVE_SELECT} WHERE l.status = 'pending' ORDER BY l.from_date, l.id LIMIT 20`)).rows;

@@ -900,6 +900,15 @@ export const getAdminUsers = async (): Promise<User[]> => {
       // Stored lowercase ('active', 'on hold'); shown as the UserStatus labels.
       // Unmapped, every edit saved 'Active' over an on-hold student.
       status: statusLabel(user.status),
+      // Who registered them, whether the family still signs in with the default
+      // password, and the family's (or teacher's) last sign-in. Without these
+      // the Students list showed every family as "Never signed in".
+      mustChangePassword: user.must_change_password === true,
+      defaultPassword: user.default_password === true,
+      registeredVia: user.registered_via || null,
+      appLastLoginAt: user.app_last_login_at || null,
+      appLastLoginClient: user.app_last_login_client || null,
+      appLoginCount: Number(user.app_login_count || 0),
     }));
   } catch (error) {
     console.error('Error in getAdminUsers:', error);
