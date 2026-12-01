@@ -118,7 +118,10 @@ class ApiClient {
   }
 
   Future<Response> register(Map<String, dynamic> userData) {
-    return _dio.post(ApiEndpoints.register, data: userData);
+    // A refusal (e.g. the phone number already has an account) carries a
+    // message the screen must show, so no exception on 4xx.
+    return _dio.post(ApiEndpoints.register, data: userData,
+        options: Options(validateStatus: (_) => true));
   }
 
   Future<Response> forgotPassword(String identifier) {

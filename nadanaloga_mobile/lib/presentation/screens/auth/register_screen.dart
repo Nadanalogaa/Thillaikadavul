@@ -364,6 +364,26 @@ class _RegisterScreenState extends State<RegisterScreen> {
             state.user.userId,
             state.user.email,
           );
+        } else if (state is AuthError &&
+            state.message.contains('already has an account')) {
+          // An existing family: send them to sign in, never a second account.
+          showDialog<void>(
+            context: context,
+            builder: (d) => AlertDialog(
+              title: const Text('Already registered'),
+              content: Text(state.message),
+              actions: [
+                TextButton(onPressed: () => Navigator.of(d).pop(), child: const Text('Back')),
+                FilledButton(
+                  onPressed: () {
+                    Navigator.of(d).pop();
+                    context.go('/login');
+                  },
+                  child: const Text('Sign in'),
+                ),
+              ],
+            ),
+          );
         } else if (state is AuthError) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
