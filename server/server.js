@@ -7502,6 +7502,50 @@ Please review and approve this registration in the admin panel.`;
         }
     });
 
+    // Staff activity for a period: one row per admin (the super admin too) —
+    // what they did, how much cash they collected, how many screenshots they
+    // approved. From the audit log and the payments ledger. Super admin only.
+    app.get('/api/admin/audit/summary', ensureSuperAdmin, async (req, res) => {
+        try {
+            const { date: today } = istNow();
+            const from = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.from || '')) ? String(req.query.from) : today.slice(0, 8) + '01';
+            const to = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.to || '')) ? String(req.query.to) : today;
+            const range = [`${from}T00:00:00+05:30`, `${to}T23:59:59+05:30`];
+            const admins = (await pool.query(
+                `SELECT id, COALESCE(display_name, name) AS name, is_super_admin, status FROM users
+                  WHERE is_deleted = false AND (LOWER(role) = 'admin' OR is_super_admin = true) ORDER BY is_super_admin DESC, name`)).rows;
+            const byAdmin = new Map(admins.map(a => [Number(a.id), {
+                actor_id: Number(a.id), actor_name: a.name, super_admin: a.is_super_admin === true, active: String(a.status || 'active').toLowerCase() === 'active',
+                actions: {}, total_actions: 0, failed: 0, sign_ins: 0, last_active: null,
+                cash_total: 0, cash_receipts: 0, upi_total: 0, upi_receipts: 0,
+            }]));
+            const ensure = (id, name) => { if (!byAdmin.has(id)) byAdmin.set(id, { actor_id: id, actor_name: name, super_admin: false, active: false, actions: {}, total_actions: 0, failed: 0, sign_ins: 0, last_active: null, cash_total: 0, cash_receipts: 0, upi_total: 0, upi_receipts: 0 }); return byAdmin.get(id); };
+            const acts = (await pool.query(
+                `SELECT actor_id, MAX(actor_name) AS actor_name, action, COUNT(*)::int AS n, COUNT(*) FILTER (WHERE status >= 400)::int AS failed, MAX(at) AS last_at
+                   FROM audit_log WHERE actor_id = ANY($1::int[]) AND at BETWEEN $2 AND $3 GROUP BY actor_id, action`, [[...byAdmin.keys()], range[0], range[1]])).rows;
+            for (const r of acts) {
+                const a = ensure(Number(r.actor_id), r.actor_name);
+                if (r.action === 'Signed in') a.sign_ins += r.n - r.failed;
+                else { a.actions[r.action] = (a.actions[r.action] || 0) + (r.n - r.failed); a.total_actions += r.n - r.failed; }
+                a.failed += r.failed;
+                if (!a.last_active || new Date(r.last_at) > new Date(a.last_active)) a.last_active = r.last_at;
+            }
+            const money = (await pool.query(
+                `SELECT collected_by, MAX(collected_by_name) AS name, LOWER(payment_method) AS method, COUNT(DISTINCT receipt_number)::int AS receipts, SUM(amount)::numeric AS total
+                   FROM invoice_payments WHERE status = 'approved' AND collected_by IS NOT NULL AND paid_at BETWEEN $1 AND $2
+                  GROUP BY collected_by, LOWER(payment_method)`, [range[0], range[1]])).rows;
+            for (const m of money) {
+                const a = ensure(Number(m.collected_by), m.name || 'Former admin');
+                if (m.method === 'cash') { a.cash_total += Number(m.total); a.cash_receipts += m.receipts; }
+                else { a.upi_total += Number(m.total); a.upi_receipts += m.receipts; }
+            }
+            res.json({ from, to, admins: [...byAdmin.values()].sort((x, y) => Number(y.super_admin) - Number(x.super_admin) || (y.total_actions + y.cash_receipts) - (x.total_actions + x.cash_receipts)) });
+        } catch (error) {
+            console.error('Error building staff activity:', error);
+            res.status(500).json({ message: 'Server error building staff activity.' });
+        }
+    });
+
     // Audit log, newest first, with simple filters. Super admin only.
     app.get('/api/admin/audit', ensureSuperAdmin, async (req, res) => {
         try {
