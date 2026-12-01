@@ -41,6 +41,8 @@ class FeeStatus {
   static const partlyPaid = 'partly_paid';
   static const noBill = 'no_bill';
   static const notSetUp = 'not_set_up';
+  /// A bill the office waived (student on leave): nothing to pay.
+  static const waived = 'waived';
   /// Filter only: students with a payment screenshot waiting.
   static const screenshot = 'screenshot';
 
@@ -58,6 +60,8 @@ class FeeStatus {
         return 'No bill';
       case notSetUp:
         return 'Not set up';
+      case waived:
+        return 'On leave';
       case screenshot:
         return 'Screenshot to verify';
       default:
@@ -136,8 +140,13 @@ class FeeRosterBill {
   final String? proofUrl;
   final String? proofTxn;
   final String? proofSubmittedAt;
+  /// Office adjustment: how much was taken off, and why (null = none).
+  final double? adjustmentAmount;
+  final String? adjustmentReason;
 
   const FeeRosterBill({
+    this.adjustmentAmount,
+    this.adjustmentReason,
     this.proofStatus,
     this.proofPaymentId,
     this.proofUrl,
@@ -175,10 +184,18 @@ class FeeRosterBill {
         proofUrl: _str(j['proof_url']),
         proofTxn: _str(j['proof_txn']),
         proofSubmittedAt: _str(j['proof_submitted_at']),
+        adjustmentAmount: _numOrNull(j['adjustment_amount']),
+        adjustmentReason: _str(j['adjustment_reason']),
       );
 
   bool get isPaid => status == FeeStatus.paid;
   bool get screenshotWaiting => !isPaid && proofStatus == 'submitted';
+  bool get isWaived => status == FeeStatus.waived;
+  bool get isAdjusted => (adjustmentAmount ?? 0) > 0 || isWaived;
+
+  /// Office may adjust an unpaid bill with no screenshot pending and no
+  /// earlier adjustment (same rule as the website).
+  bool get canAdjust => !isPaid && !isAdjusted && proofStatus == null;
 
   /// True when a discount brought the amount below the original.
   bool get isDiscounted =>

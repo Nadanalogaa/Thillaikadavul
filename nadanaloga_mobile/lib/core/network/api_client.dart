@@ -565,6 +565,21 @@ class ApiClient {
 
   // --- Invoices API ---
 
+  /// Office adjustment of one unpaid bill: 'waive' (on leave) or 'reduce'.
+  Future<Response> adjustInvoice(int invoiceId,
+      {required String mode, double? amount, required String reason}) {
+    return _dio.post('/api/invoices/$invoiceId/adjust', data: {
+      'mode': mode,
+      if (amount != null) 'amount': amount,
+      'reason': reason,
+    });
+  }
+
+  /// Super admin: put an adjusted bill back to its full amount.
+  Future<Response> removeInvoiceAdjustment(int invoiceId) {
+    return _dio.delete('/api/invoices/$invoiceId/adjust');
+  }
+
   Future<Response> getInvoices() {
     return _dio.get(ApiEndpoints.invoices);
   }

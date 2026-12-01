@@ -14,6 +14,7 @@ import '../../../../data/models/course_model.dart';
 import '../../../../data/models/fee_roster_model.dart';
 import '../../../../di/injection_container.dart';
 import '../../../widgets/receipt_sheet.dart';
+import 'adjust_bill_sheet.dart';
 import 'collect_cash_sheet.dart';
 import 'proof_review_sheet.dart';
 import '../../../../core/utils/admin_role.dart';
@@ -30,6 +31,8 @@ Color feeStatusColor(String status) {
       return AppColors.primary;
     case FeeStatus.screenshot:
       return AppColors.warning;
+    case FeeStatus.waived:
+      return AppColors.info;
     default:
       return AppColors.textSecondary;
   }
@@ -277,6 +280,55 @@ class FeesRosterTabState extends State<FeesRosterTab> {
     if (changed && mounted) reload();
   }
 
+  /// The card's "Adjust" link: straight to the bill when there is one to
+  /// adjust, the bills sheet when there are several, hidden when none.
+  VoidCallback? _adjustAction(FeeRosterRow row) {
+    final bills = row.bills.where((b) => b.canAdjust).toList();
+    if (bills.isEmpty) return null;
+    if (bills.length == 1) return () => _adjust(row, bills.first);
+    return () => _showBills(row);
+  }
+
+  /// On leave (no fee) or a reduced amount, with a reason the family sees.
+  Future<void> _adjust(FeeRosterRow row, FeeRosterBill bill) async {
+    final changed = await showAdjustBillSheet(context,
+        bill: bill, studentName: row.name);
+    if (!changed || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Bill adjusted. The family has been told.')));
+    reload();
+  }
+
+  Future<void> _removeAdjustment(FeeRosterBill bill) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Remove this adjustment?'),
+        content: const Text('The bill goes back to the full amount.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(c, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(c, true),
+              child: const Text('Remove')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await sl<ApiClient>().removeInvoiceAdjustment(bill.id);
+      if (mounted) reload();
+    } on DioException catch (e) {
+      if (!mounted) return;
+      final d = e.response?.data;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(d is Map && d['message'] != null
+              ? d['message'].toString()
+              : 'Could not remove the adjustment.')));
+    }
+  }
+
   Future<void> _openReceipt(String receiptNumber) async {
     final reversed =
         await showReceiptSheet(context, receiptNumber, canReverse: isSuperAdminOf(context));
@@ -409,6 +461,15 @@ class FeesRosterTabState extends State<FeesRosterTab> {
           onSetGrade: () {
             Navigator.pop(sheetContext);
             _setGrade(row);
+          },
+          canRemoveAdjustment: isSuperAdminOf(context),
+          onAdjust: (bill) {
+            Navigator.pop(sheetContext);
+            _adjust(row, bill);
+          },
+          onRemoveAdjustment: (bill) {
+            Navigator.pop(sheetContext);
+            _removeAdjustment(bill);
           },
         ),
       ),
@@ -740,6 +801,7 @@ class FeesRosterTabState extends State<FeesRosterTab> {
                 onVerify: () => _verify(row),
                 onReceipt: () => _onReceiptAction(row),
                 onSetGrade: () => _setGrade(row),
+                onAdjust: _adjustAction(row),
               );
             },
           ),
@@ -881,8 +943,10 @@ class _StudentFeeCard extends StatelessWidget {
   final VoidCallback onVerify;
   final VoidCallback onReceipt;
   final VoidCallback onSetGrade;
+  final VoidCallback? onAdjust;
 
   const _StudentFeeCard({
+    this.onAdjust,
     required this.onUpi,
     required this.onVerify,
     required this.row,
@@ -1092,6 +1156,17 @@ class _StudentFeeCard extends StatelessWidget {
               ),
               child: const Text('UPI screenshot'),
             ),
+            if (onAdjust != null)
+              TextButton(
+                onPressed: onAdjust,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: AppColors.textSecondary,
+                ),
+                child: const Text('Adjust'),
+              ),
           ],
         );
       case FeeStatus.paid:
@@ -1113,6 +1188,12 @@ class _StudentFeeCard extends StatelessWidget {
           ),
           child: const Text('Set grade'),
         );
+      case FeeStatus.waived:
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Text('No fee this month',
+              style: AppTextStyles.caption.copyWith(color: AppColors.info)),
+        );
       default:
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
@@ -1132,6 +1213,9 @@ class _BillsSheet extends StatelessWidget {
   final VoidCallback onUpi;
   final VoidCallback onVerify;
   final VoidCallback onSetGrade;
+  final void Function(FeeRosterBill bill) onAdjust;
+  final void Function(FeeRosterBill bill) onRemoveAdjustment;
+  final bool canRemoveAdjustment;
 
   const _BillsSheet({
     required this.row,
@@ -1141,6 +1225,9 @@ class _BillsSheet extends StatelessWidget {
     required this.onUpi,
     required this.onVerify,
     required this.onSetGrade,
+    required this.onAdjust,
+    required this.onRemoveAdjustment,
+    required this.canRemoveAdjustment,
   });
 
   @override
@@ -1204,7 +1291,9 @@ class _BillsSheet extends StatelessWidget {
                 Text(
                   row.due > 0
                       ? '${FeeFormat.rupees(row.due)} due'
-                      : 'Paid ${FeeFormat.rupees(row.paid)}',
+                      : row.status == FeeStatus.waived
+                          ? 'No fee this month'
+                          : 'Paid ${FeeFormat.rupees(row.paid)}',
                   style: AppTextStyles.labelLarge.copyWith(
                       color: feeStatusColor(row.status),
                       fontWeight: FontWeight.w700),
@@ -1257,9 +1346,11 @@ class _BillsSheet extends StatelessWidget {
   Widget _billTile(FeeRosterBill b) {
     final status = b.isPaid
         ? FeeStatus.paid
-        : (b.status == FeeStatus.overdue
-            ? FeeStatus.overdue
-            : FeeStatus.pending);
+        : b.isWaived
+            ? FeeStatus.waived
+            : (b.status == FeeStatus.overdue
+                ? FeeStatus.overdue
+                : FeeStatus.pending);
     final receiptParts = <String>[
       if (b.receiptNumber != null) 'Receipt ${b.receiptNumber}',
       if (b.paymentMethod != null || b.collectedByName != null)
@@ -1287,7 +1378,8 @@ class _BillsSheet extends StatelessWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (b.isDiscounted) ...[
+                      if (b.isDiscounted ||
+                          (b.isAdjusted && (b.originalAmount ?? 0) > b.amount)) ...[
                         Text(
                           FeeFormat.rupees(b.originalAmount),
                           style: AppTextStyles.caption
@@ -1322,6 +1414,40 @@ class _BillsSheet extends StatelessWidget {
                         .copyWith(color: AppColors.success)),
             ],
           ),
+          if (b.isAdjusted)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                [
+                  b.isWaived
+                      ? 'On leave · no fee'
+                      : 'Reduced by ${FeeFormat.rupees(b.adjustmentAmount)}',
+                  if ((b.adjustmentReason ?? '').isNotEmpty &&
+                      !(b.isWaived &&
+                          b.adjustmentReason!.trim().toLowerCase() == 'on leave'))
+                    b.adjustmentReason!,
+                ].join(' — '),
+                style: AppTextStyles.caption.copyWith(
+                    color: AppColors.warning, fontWeight: FontWeight.w600),
+              ),
+            ),
+          if (b.canAdjust || (!b.isPaid && b.isAdjusted && canRemoveAdjustment))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () =>
+                    b.canAdjust ? onAdjust(b) : onRemoveAdjustment(b),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  foregroundColor: b.canAdjust ? null : AppColors.error,
+                ),
+                icon: Icon(b.canAdjust ? Icons.tune : Icons.undo, size: 16),
+                label: Text(b.canAdjust
+                    ? 'Adjust (on leave / reduce)'
+                    : 'Remove adjustment'),
+              ),
+            ),
           if (b.isPaid && receiptParts.isNotEmpty) ...[
             const SizedBox(height: 6),
             Material(
