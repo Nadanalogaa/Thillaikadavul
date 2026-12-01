@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import type { Batch, Course, FeeRoster, FeeRosterBill, FeeRosterRow, FeeRosterStatus } from '../../../types';
-import { generateMonthlyInvoicesApi, getBatches, getCourses, getFeesRoster, sendInvoiceReminders } from '../../../api';
+import { generateMonthlyInvoicesApi, getBatches, getCourses, getFeesRoster, removeInvoiceAdjustment, sendInvoiceReminders } from '../../../api';
+import AdjustBillModal from './AdjustBillModal';
 import { useTheme } from '../../../contexts/ThemeContext';
 import CollectCashModal from './CollectCashModal';
 import ReceiptModal from './ReceiptModal';
@@ -28,11 +29,12 @@ const CHIPS: { key: ChipKey; label: string }[] = [
     { key: 'pending', label: 'Pending' },
     { key: 'partly_paid', label: 'Partly paid' },
     { key: 'paid', label: 'Paid' },
+    { key: 'waived', label: 'On leave' },
     { key: 'no_bill', label: STATUS_LABEL.no_bill },
     { key: 'not_set_up', label: STATUS_LABEL.not_set_up },
 ];
 
-const unpaidBills = (row: FeeRosterRow): FeeRosterBill[] => row.bills.filter(b => b.status !== 'paid');
+const unpaidBills = (row: FeeRosterRow): FeeRosterBill[] => row.bills.filter(b => b.status !== 'paid' && b.status !== 'waived');
 
 const methodText = (bill: FeeRosterBill): string => {
     const m = (bill.payment_method || '').toLowerCase();
@@ -77,6 +79,8 @@ const FeesRosterPanel: React.FC = () => {
     // Admin records a UPI payment whose screenshot came on WhatsApp.
     const [upiFor, setUpiFor] = useState<{ student_id: number; name: string } | null>(null);
     const [receiptNo, setReceiptNo] = useState<string | null>(null);
+    // Office adjustment of one bill (on leave / reduced).
+    const [adjusting, setAdjusting] = useState<{ bill: FeeRosterBill; name: string } | null>(null);
 
     useEffect(() => {
         (async () => {
@@ -190,6 +194,7 @@ const FeesRosterPanel: React.FC = () => {
 
     const amountText = (row: FeeRosterRow): string | null => {
         if (row.status === 'paid') return `Paid ${formatRupees(row.paid)}`;
+        if (row.status === 'waived') return 'On leave · no fee';
         if (row.status === 'pending' || row.status === 'overdue' || row.status === 'partly_paid') {
             return `${formatRupees(row.due)} due${row.due_date ? ` · due ${formatDayMonth(row.due_date)}` : ''}`;
         }
@@ -232,6 +237,8 @@ const FeesRosterPanel: React.FC = () => {
                         </button>
                     </div>
                 );
+            case 'waived':
+                return <span className={`inline-block w-32 text-center text-xs ${muted}`}>Nothing to collect</span>;
             case 'paid': {
                 const receipt = row.bills.find(b => b.receipt_number)?.receipt_number;
                 return receipt ? (
@@ -539,13 +546,31 @@ const FeesRosterPanel: React.FC = () => {
                                                                                 discounted ? `${Number(bill.discount_percentage)}% discount` : null,
                                                                             ].filter(Boolean).join(' · ')}
                                                                         </p>
+                                                                        {!!bill.adjustment_amount && (
+                                                                            <p className={`text-xs font-medium ${dark ? 'text-amber-300' : 'text-amber-700'}`}>
+                                                                                {bill.status === 'waived' ? 'On leave · no fee' : `Reduced by ${formatRupees(bill.adjustment_amount)}`}{bill.adjustment_reason ? ` — ${bill.adjustment_reason}` : ''}
+                                                                            </p>
+                                                                        )}
                                                                     </div>
                                                                     <div className="flex items-center gap-3">
                                                                         <span className="text-sm tabular-nums">
-                                                                            {discounted && <span className={`mr-1.5 line-through ${muted}`}>{formatRupees(original)}</span>}
+                                                                            {(discounted || !!bill.adjustment_amount) && original > 0 && <span className={`mr-1.5 line-through ${muted}`}>{formatRupees(original)}</span>}
                                                                             <span className={`font-semibold ${strong}`}>{formatRupees(bill.amount)}</span>
                                                                         </span>
                                                                         <StatusBadge status={bill.status} />
+                                                                        {bill.status !== 'paid' && !bill.proof_status && !bill.adjustment_amount && (
+                                                                            <button type="button" onClick={() => setAdjusting({ bill, name: row.name })}
+                                                                                className="text-xs font-semibold text-indigo-600 hover:underline dark:text-indigo-400">Adjust</button>
+                                                                        )}
+                                                                        {bill.status !== 'paid' && !!bill.adjustment_amount && isSuperAdmin() && (
+                                                                            <button type="button"
+                                                                                onClick={async () => {
+                                                                                    if (!window.confirm('Remove this adjustment? The bill goes back to the full amount.')) return;
+                                                                                    try { await removeInvoiceAdjustment(bill.id); await load(); }
+                                                                                    catch (e) { setNotice({ kind: 'error', text: e instanceof Error ? e.message : 'Could not remove.' }); }
+                                                                                }}
+                                                                                className="text-xs font-semibold text-red-600 hover:underline">Remove adjustment</button>
+                                                                        )}
                                                                     </div>
                                                                 </div>
                                                                 {bill.status === 'paid' && bill.receipt_number && (
@@ -613,6 +638,11 @@ const FeesRosterPanel: React.FC = () => {
                 student={upiFor}
                 onClose={recorded => { setUpiFor(null); if (recorded) load(); }}
                 onViewReceipt={no => { setUpiFor(null); load(); setReceiptNo(no); }}
+            />
+            <AdjustBillModal
+                bill={adjusting?.bill || null}
+                studentName={adjusting?.name || ''}
+                onClose={async changed => { setAdjusting(null); if (changed) { setNotice({ kind: 'success', text: 'Bill adjusted. The family has been told.' }); await load(); } }}
             />
             <ReceiptModal
                 receiptNumber={receiptNo}

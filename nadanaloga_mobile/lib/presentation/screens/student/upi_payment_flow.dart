@@ -19,7 +19,7 @@ List<Map<String, dynamic>> payableBills(Map<String, dynamic>? fees) {
       if (inv is! Map) continue;
       final status = '${inv['status'] ?? ''}'.toLowerCase();
       final proof = '${inv['proof_status'] ?? ''}'.toLowerCase();
-      if (status != 'paid' && proof != 'submitted') {
+      if (status != 'paid' && status != 'waived' && proof != 'submitted') {
         out.add({...Map<String, dynamic>.from(inv), 'student_name': s['student_name']});
       }
     }

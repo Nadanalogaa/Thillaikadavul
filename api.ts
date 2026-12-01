@@ -1659,6 +1659,20 @@ const feesJson = async <T>(res: Response, fallback: string): Promise<T> => {
   return data as T;
 };
 
+/** Office adjustment of one unpaid bill: on leave (waived) or reduced to an amount. */
+export const adjustInvoice = async (invoiceId: number, body: { mode: 'waive' | 'reduce'; amount?: number; reason: string }) => {
+  const r = await fetch(`/api/invoices/${invoiceId}/adjust`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.message || 'Could not adjust the bill.');
+  return d;
+};
+export const removeInvoiceAdjustment = async (invoiceId: number) => {
+  const r = await fetch(`/api/invoices/${invoiceId}/adjust`, { method: 'DELETE', credentials: 'include' });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.message || 'Could not remove the adjustment.');
+  return d;
+};
+
 export const getFeesRoster = async (params: FeeRosterParams = {}): Promise<FeeRoster> => {
   const qs = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
@@ -2698,6 +2712,9 @@ export const getStudentInvoicesForFamily = async (studentId: string): Promise<In
       originalAmount: inv.original_amount != null ? Number(inv.original_amount) : null,
       discountPercentage: inv.discount_percentage != null ? Number(inv.discount_percentage) : null,
       discountAmount: inv.discount_amount != null ? Number(inv.discount_amount) : null,
+      adjustmentAmount: inv.adjustment_amount != null ? Number(inv.adjustment_amount) : null,
+      adjustmentReason: inv.adjustment_reason || null,
+      waived: String(inv.status || '').toLowerCase() === 'waived',
       currency: inv.currency || 'INR',
       issueDate: inv.issue_date || inv.created_at,
       dueDate: inv.due_date || '',

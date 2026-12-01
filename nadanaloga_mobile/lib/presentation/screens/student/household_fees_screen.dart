@@ -408,10 +408,19 @@ class _HouseholdFeesScreenState extends State<HouseholdFeesScreen> {
     double? n(dynamic v) => v is num ? v.toDouble() : double.tryParse('${v ?? ''}');
     final off = n(inv['discount_amount']) ?? 0;
     final full = n(inv['original_amount']) ?? 0;
-    if (off <= 0 || full <= 0) return null;
-    final pct = n(inv['discount_percentage']) ?? 0;
-    final pctText = pct > 0 ? '${pct % 1 == 0 ? pct.toStringAsFixed(0) : pct.toString()}% ' : '';
-    return '${FeeFormat.money(_sym, full)} − ${pctText}discount ${FeeFormat.money(_sym, off)} = ${FeeFormat.money(_sym, amount)}';
+    final adj = n(inv['adjustment_amount']) ?? 0;
+    if (full <= 0 || (off <= 0 && adj <= 0)) return null;
+    final parts = <String>[];
+    if (off > 0) {
+      final pct = n(inv['discount_percentage']) ?? 0;
+      final pctText = pct > 0 ? '${pct % 1 == 0 ? pct.toStringAsFixed(0) : pct.toString()}% ' : '';
+      parts.add('${pctText}discount ${FeeFormat.money(_sym, off)}');
+    }
+    if (adj > 0) {
+      final why = '${inv['adjustment_reason'] ?? ''}'.trim();
+      parts.add('${FeeFormat.money(_sym, adj)}${why.isEmpty ? '' : ' ($why)'}');
+    }
+    return '${FeeFormat.money(_sym, full)} − ${parts.join(' − ')} = ${FeeFormat.money(_sym, amount)}';
   }
 
   Widget _invoiceRow(Map<String, dynamic> inv) {
@@ -419,7 +428,9 @@ class _HouseholdFeesScreenState extends State<HouseholdFeesScreen> {
         inv['id'] is int ? inv['id'] as int : int.tryParse('${inv['id']}') ?? 0;
     final amount = (inv['amount'] as num?)?.toDouble() ?? 0;
     final status = '${inv['status'] ?? 'pending'}'.toLowerCase();
-    final isPaid = status == 'paid';
+    // On leave: waived by the academy, nothing to pay.
+    final isWaived = status == 'waived';
+    final isPaid = status == 'paid' || isWaived;
     // The family's latest screenshot: waiting for the academy, or not accepted.
     final proof = '${inv['proof_status'] ?? ''}'.toLowerCase();
     final verifying = !isPaid && proof == 'submitted';
@@ -430,7 +441,7 @@ class _HouseholdFeesScreenState extends State<HouseholdFeesScreen> {
         : verifying
             ? AppColors.info
             : (status == 'overdue' ? AppColors.error : AppColors.warning);
-    final statusText = verifying ? 'Being verified' : status[0].toUpperCase() + status.substring(1);
+    final statusText = isWaived ? 'On leave · no fee' : verifying ? 'Being verified' : status[0].toUpperCase() + status.substring(1);
     final receiptNo = '${inv['receipt_number'] ?? ''}'.trim();
     final method = FeeFormat.method(
         inv['payment_method'] == null ? null : '${inv['payment_method']}');

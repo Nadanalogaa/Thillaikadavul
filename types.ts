@@ -352,6 +352,11 @@ export interface Invoice {
     originalAmount?: number | null;
     discountPercentage?: number | null;
     discountAmount?: number | null;
+    /** One-off adjustment by the academy (on leave / reduced) and why. */
+    adjustmentAmount?: number | null;
+    adjustmentReason?: string | null;
+    /** On leave: nothing to pay this month. */
+    waived?: boolean;
     currency: string;
     issueDate: string;
     dueDate: string;
@@ -463,7 +468,7 @@ export interface Notice {
 
 // --- Fees: roster, cash collection, receipts ---
 
-export type FeeRosterStatus = 'paid' | 'pending' | 'overdue' | 'partly_paid' | 'no_bill' | 'not_set_up';
+export type FeeRosterStatus = 'paid' | 'pending' | 'overdue' | 'partly_paid' | 'waived' | 'no_bill' | 'not_set_up';
 
 export interface FeeRosterGrade {
   course_id: number;
@@ -478,7 +483,10 @@ export interface FeeRosterBill {
   amount: number;
   original_amount: number | null;
   discount_percentage: number | null;
-  status: 'paid' | 'pending' | 'overdue';
+  /** One-off adjustment by the office (on leave / reduced), with its reason. */
+  adjustment_amount?: number | null;
+  adjustment_reason?: string | null;
+  status: 'paid' | 'pending' | 'overdue' | 'waived';
   due_date: string | null;
   prorated_from: string | null;
   receipt_number: string | null;

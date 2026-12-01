@@ -674,6 +674,12 @@ async function startServer() {
             monthly_fee NUMERIC NOT NULL DEFAULT 0, updated_at TIMESTAMPTZ DEFAULT NOW())`);
         await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS overseas_fees_unique
             ON overseas_fees (currency, course_id, COALESCE(grade_id, 0))`);
+        // One-off bill adjustment by the office: on leave (waived, status
+        // 'waived', amount 0) or reduced to an amount, with the reason kept.
+        await client.query(`ALTER TABLE invoices ADD COLUMN IF NOT EXISTS adjustment_amount NUMERIC`);
+        await client.query(`ALTER TABLE invoices ADD COLUMN IF NOT EXISTS adjustment_reason TEXT`);
+        await client.query(`ALTER TABLE invoices ADD COLUMN IF NOT EXISTS adjusted_at TIMESTAMPTZ`);
+        await client.query(`ALTER TABLE invoices ADD COLUMN IF NOT EXISTS adjusted_by_name VARCHAR(200)`);
                 console.log('[DB] ✓ Ensured attendance tables exist');
             } catch (error) {
                 console.error('[DB] ✗ Failed to create attendance tables:', error.message);
@@ -4220,7 +4226,7 @@ Please review and approve this registration in the admin panel.`;
             const invRes = await pool.query(
                 `SELECT i.id, i.student_id, i.course_name, i.amount, i.currency, i.status, i.billing_period,
                         i.issue_date, i.due_date, i.payment_details, i.prorated_from,
-                        i.original_amount, i.discount_percentage, i.discount_amount,
+                        i.original_amount, i.discount_percentage, i.discount_amount, i.adjustment_amount, i.adjustment_reason,
                         p.receipt_number, p.payment_method, p.paid_at, p.collected_by_name,
                         lp.status AS proof_status, lp.notes AS proof_note, lp.submitted_at AS proof_submitted_at
                  FROM invoices i
@@ -4256,10 +4262,10 @@ Please review and approve this registration in the admin panel.`;
                 s.invoices.push({ ...inv, amount: amt, status,
                     original_amount: num(inv.original_amount), discount_percentage: num(inv.discount_percentage),
                     discount_amount: num(inv.discount_amount) });
-                if (inv.billing_period !== period && status !== 'paid') { otherDue += amt; otherBills += 1; }
+                if (inv.billing_period !== period && status !== 'paid' && status !== 'waived') { otherDue += amt; otherBills += 1; }
                 if (inv.billing_period === period) {
                     s.month_generated += amt; totalGenerated += amt;
-                    if (status === 'paid') { s.month_paid += amt; totalPaid += amt; }
+                    if (status === 'paid' || status === 'waived') { s.month_paid += amt; totalPaid += amt; }
                     else {
                         s.month_due += amt; totalDue += amt;
                         // Screenshot sent, waiting for the academy to confirm.
@@ -4344,7 +4350,7 @@ Please review and approve this registration in the admin panel.`;
 
             const invRows = (await pool.query(`
                 SELECT i.id, i.student_id, i.course_id, i.batch_id, i.course_name, i.amount, i.original_amount,
-                       i.discount_percentage, i.status, i.due_date, i.issue_date, i.prorated_from,
+                       i.discount_percentage, i.adjustment_amount, i.adjustment_reason, i.status, i.due_date, i.issue_date, i.prorated_from,
                        p.receipt_number, p.payment_method, p.paid_at, p.collected_by_name,
                        lp.id AS proof_payment_id, lp.status AS proof_status, lp.proof_url, lp.transaction_id AS proof_txn,
                        lp.submitted_at AS proof_submitted_at, lp.notes AS proof_note
@@ -4407,16 +4413,19 @@ Please review and approve this registration in the admin panel.`;
                     if (!hay.includes(q) && !(qDigits.length >= 4 && phone.includes(qDigits))) continue;
                 }
                 const isPaid = (i) => String(i.status).toLowerCase() === 'paid';
-                const isOverdue = (i) => !isPaid(i) && i.due_date && billDateStr(i.due_date) < todayStr;
+                // On leave: waived by the office, nothing to collect.
+                const isWaived = (i) => String(i.status).toLowerCase() === 'waived';
+                const isSettled = (i) => isPaid(i) || isWaived(i);
+                const isOverdue = (i) => !isSettled(i) && i.due_date && billDateStr(i.due_date) < todayStr;
                 const billed = inv.reduce((t, i) => t + Number(i.amount || 0), 0);
                 const paid = inv.filter(isPaid).reduce((t, i) => t + Number(i.amount || 0), 0);
                 let status;
                 if (inv.length === 0) status = grades.length ? 'no_bill' : 'not_set_up';
-                else if (inv.every(isPaid)) status = 'paid';
+                else if (inv.every(isSettled)) status = inv.some(isPaid) ? 'paid' : 'waived';
                 else if (inv.some(isOverdue)) status = 'overdue';
                 else if (inv.some(isPaid)) status = 'partly_paid';
                 else status = 'pending';
-                const unpaidDue = inv.filter(i => !isPaid(i)).map(i => billDateStr(i.due_date)).filter(Boolean).sort();
+                const unpaidDue = inv.filter(i => !isSettled(i)).map(i => billDateStr(i.due_date)).filter(Boolean).sort();
                 rows.push({
                     student_id: s.id,
                     name: s.display_name || s.name,
@@ -4435,7 +4444,9 @@ Please review and approve this registration in the admin panel.`;
                         amount: Number(i.amount || 0),
                         original_amount: i.original_amount != null ? Number(i.original_amount) : null,
                         discount_percentage: i.discount_percentage != null ? Number(i.discount_percentage) : null,
-                        status: isPaid(i) ? 'paid' : (isOverdue(i) ? 'overdue' : 'pending'),
+                        adjustment_amount: i.adjustment_amount != null ? Number(i.adjustment_amount) : null,
+                        adjustment_reason: i.adjustment_reason || null,
+                        status: isPaid(i) ? 'paid' : isWaived(i) ? 'waived' : (isOverdue(i) ? 'overdue' : 'pending'),
                         due_date: billDateStr(i.due_date),
                         prorated_from: billDateStr(i.prorated_from),
                         receipt_number: i.receipt_number || null,
@@ -4471,7 +4482,7 @@ Please review and approve this registration in the admin panel.`;
                 outstanding: rows.reduce((t, r) => t + r.due, 0),
                 counts: {
                     paid: count('paid'), pending: count('pending'), overdue: count('overdue'),
-                    partly_paid: count('partly_paid'), no_bill: count('no_bill'), not_set_up: count('not_set_up'),
+                    partly_paid: count('partly_paid'), waived: count('waived'), no_bill: count('no_bill'), not_set_up: count('not_set_up'),
                     screenshot: rows.filter(r => r.screenshot).length,
                 },
             };
@@ -5169,7 +5180,7 @@ Please review and approve this registration in the admin panel.`;
                LEFT JOIN grades g ON g.id = scg.grade_id
               WHERE i.billing_period = $1 AND i.course_id = $2 AND i.student_id = ANY($3::int[])
                 AND COALESCE(i.currency, 'INR') = 'INR'
-                AND LOWER(COALESCE(i.status, '')) <> 'paid'
+                AND LOWER(COALESCE(i.status, '')) NOT IN ('paid', 'waived') AND COALESCE(i.adjustment_amount, 0) = 0
                 AND NOT EXISTS (SELECT 1 FROM invoice_payments p WHERE p.invoice_id = i.id AND p.status IN ('approved', 'submitted'))`,
             [period, batch.course_id, ids])).rows;
         let changed = 0;
@@ -5226,7 +5237,7 @@ Please review and approve this registration in the admin panel.`;
                LEFT JOIN grades g ON g.id = scg.grade_id
                LEFT JOIN users su ON su.id = scg.student_id
               WHERE i.student_id = $1 AND i.billing_period = $2 AND i.charge_id IS NULL
-                AND LOWER(COALESCE(i.status, '')) <> 'paid'
+                AND LOWER(COALESCE(i.status, '')) NOT IN ('paid', 'waived') AND COALESCE(i.adjustment_amount, 0) = 0
                 AND NOT EXISTS (SELECT 1 FROM invoice_payments p WHERE p.invoice_id = i.id AND p.status IN ('approved', 'submitted'))`,
             [studentId, period])).rows;
         let changed = 0;
@@ -7084,6 +7095,80 @@ Please review and approve this registration in the admin panel.`;
         }
     });
 
+    // Adjust one unpaid bill by hand: "On leave" waives it (amount 0, status
+    // 'waived'), "Reduce" sets a lower amount. The original amount and the
+    // reason are kept, the family is told, and the bill is then paid in full
+    // at the new amount like any other (the ledger rule does not change).
+    app.post('/api/invoices/:id/adjust', ensureAdmin, async (req, res) => {
+        try {
+            const id = Number(req.params.id);
+            const mode = String(req.body?.mode || '');
+            let reason = String(req.body?.reason || '').trim().slice(0, 200);
+            const inv = (await pool.query('SELECT * FROM invoices WHERE id = $1', [id])).rows[0];
+            if (!inv) return res.status(404).json({ message: 'Bill not found.' });
+            if (String(inv.status).toLowerCase() === 'paid') return res.status(409).json({ message: 'This bill is already paid. Reverse the receipt first.' });
+            const waiting = (await pool.query(`SELECT 1 FROM invoice_payments WHERE invoice_id = $1 AND status = 'submitted' LIMIT 1`, [id])).rows.length;
+            if (waiting) return res.status(409).json({ message: 'A payment screenshot is waiting to be checked for this bill. Check it first.' });
+            const inr = String(inv.currency || 'INR').toUpperCase() === 'INR';
+            const round = (v) => inr ? Math.round(v) : Math.round(v * 100) / 100;
+            const base = inv.original_amount != null ? Number(inv.original_amount)
+                : Number(inv.amount || 0) + Number(inv.discount_amount || 0) + Number(inv.adjustment_amount || 0);
+            const discount = Number(inv.discount_amount || 0);
+            const payable = round(Math.max(0, base - discount));
+            let amount, adjustment, status;
+            if (mode === 'waive') {
+                amount = 0; adjustment = payable; status = 'waived';
+                if (!reason) reason = 'On leave';
+            } else if (mode === 'reduce') {
+                amount = round(Number(req.body?.amount));
+                if (!Number.isFinite(amount) || amount < 0 || amount >= payable) {
+                    return res.status(400).json({ message: `Enter an amount below the bill amount (${money(payable, inv.currency)}).` });
+                }
+                if (!reason) return res.status(400).json({ message: 'Give a reason (e.g. "Missed 2 weeks").' });
+                adjustment = round(payable - amount);
+                status = amount === 0 ? 'waived' : 'pending';
+            } else return res.status(400).json({ message: 'Choose "On leave" or "Reduce".' });
+            const row = (await pool.query(
+                `UPDATE invoices SET amount = $1, original_amount = $2, adjustment_amount = $3, adjustment_reason = $4,
+                        adjusted_at = NOW(), adjusted_by_name = $5, status = $6
+                  WHERE id = $7 RETURNING *`,
+                [amount, base, adjustment, reason, req.session.user.name || 'Admin', status, id])).rows[0];
+            res.json(row);
+            try {
+                const c = await resolveFeeContact(inv.student_id);
+                if (c) {
+                    const who = (await pool.query('SELECT COALESCE(display_name, name) AS name FROM users WHERE id = $1', [inv.student_id])).rows[0]?.name || 'your child';
+                    const text = status === 'waived'
+                        ? `${inv.billing_period} fee for ${who} (${inv.course_name}) is waived: ${reason}. Nothing to pay this month.`
+                        : `${inv.billing_period} fee for ${who} (${inv.course_name}) is adjusted to ${money(amount, inv.currency)} (was ${money(payable, inv.currency)}): ${reason}.`;
+                    createNotificationForUser(c.userId, 'Fee adjusted', text, 'Info', 'fees.invoice_ready');
+                }
+            } catch (e) { console.error('[Adjust] notify failed:', e.message); }
+        } catch (error) {
+            console.error('Error adjusting bill:', error);
+            res.status(500).json({ message: 'Server error adjusting the bill.' });
+        }
+    });
+    app.delete('/api/invoices/:id/adjust', ensureSuperAdmin, async (req, res) => {
+        try {
+            const id = Number(req.params.id);
+            const inv = (await pool.query('SELECT * FROM invoices WHERE id = $1', [id])).rows[0];
+            if (!inv) return res.status(404).json({ message: 'Bill not found.' });
+            if (String(inv.status).toLowerCase() === 'paid') return res.status(409).json({ message: 'This bill is paid; reverse the receipt first.' });
+            const inr = String(inv.currency || 'INR').toUpperCase() === 'INR';
+            const round = (v) => inr ? Math.round(v) : Math.round(v * 100) / 100;
+            const base = Number(inv.original_amount != null ? inv.original_amount : inv.amount);
+            const amount = round(Math.max(0, base - Number(inv.discount_amount || 0)));
+            const row = (await pool.query(
+                `UPDATE invoices SET amount = $1, adjustment_amount = NULL, adjustment_reason = NULL, adjusted_at = NULL, adjusted_by_name = NULL,
+                        status = 'pending' WHERE id = $2 RETURNING *`, [amount, id])).rows[0];
+            res.json(row);
+        } catch (error) {
+            console.error('Error removing bill adjustment:', error);
+            res.status(500).json({ message: 'Server error removing the adjustment.' });
+        }
+    });
+
     // Overseas fee list: monthly fee per currency and course (optionally per grade).
     app.get('/api/overseas-fees', ensureAdmin, async (req, res) => {
         try {
@@ -8738,6 +8823,8 @@ Please review and approve this registration in the admin panel.`;
             await client.query('BEGIN');
             const inv = await client.query('SELECT * FROM invoices WHERE id = ANY($1) ORDER BY id FOR UPDATE', [ids]);
             if (inv.rows.length !== ids.length) throw ledgerError(404, 'One or more bills were not found.');
+            const waived = inv.rows.find(r => String(r.status).toLowerCase() === 'waived');
+            if (waived) throw ledgerError(409, `Bill #${waived.id} is waived (on leave): nothing to collect. Remove the adjustment first if that is wrong.`);
             const already = inv.rows.find(r => String(r.status).toLowerCase() === 'paid');
             if (already) {
                 const p = (await client.query(

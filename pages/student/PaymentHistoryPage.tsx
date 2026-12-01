@@ -123,7 +123,7 @@ const PaymentHistoryPage: React.FC = () => {
 
     // Combined family split: per-student pending totals (only meaningful for a parent with multiple students)
     // Unpaid bills the family has not sent a screenshot for yet.
-    const unpaidToSend = invoices.filter(inv => inv.status !== InvoiceStatus.Paid && inv.proofStatus !== 'submitted');
+    const unpaidToSend = invoices.filter(inv => inv.status !== InvoiceStatus.Paid && !inv.waived && inv.proofStatus !== 'submitted');
 
     const familyPending = (() => {
         const map = new Map<string, { name: string; amount: number }>();
@@ -339,7 +339,7 @@ const PaymentHistoryPage: React.FC = () => {
                                                         getStatusBadgeClass(invoice.status, theme)
                                                     } flex items-center gap-1`}>
                                                         <StatusIcon className="w-3 h-3" />
-                                                        {invoice.status}
+                                                        {invoice.waived ? 'On leave' : invoice.status}
                                                     </span>
                                                 </div>
                                                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-sm">
@@ -371,7 +371,15 @@ const PaymentHistoryPage: React.FC = () => {
                                                             <Clock className="w-3.5 h-3.5" /> Screenshot sent · being verified
                                                         </span>
                                                     )}
-                                                    {invoice.status !== InvoiceStatus.Paid && invoice.proofStatus !== 'submitted' && !online && (
+                                                    {invoice.waived && (
+                                                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-200">No fee this month</span>
+                                                    )}
+                                                    {!!invoice.adjustmentAmount && invoice.adjustmentAmount > 0 && (
+                                                        <div className={`text-xs font-medium ${theme === 'dark' ? 'text-amber-300' : 'text-amber-700'}`}>
+                                                            {sym}{Number(invoice.originalAmount || 0).toLocaleString('en-IN')} − {sym}{invoice.adjustmentAmount.toLocaleString('en-IN')} ({invoice.adjustmentReason || 'adjusted'}) = {sym}{invoice.amount.toLocaleString('en-IN')}
+                                                        </div>
+                                                    )}
+                                                    {invoice.status !== InvoiceStatus.Paid && !invoice.waived && invoice.proofStatus !== 'submitted' && !online && (
                                                         <button
                                                             type="button"
                                                             onClick={() => setUpload([{ id: invoice.id, label: `${invoice.student?.name || 'Student'} · ${invoice.courseName} · ${invoice.billingPeriod}`, amount: invoice.amount }])}
@@ -380,7 +388,7 @@ const PaymentHistoryPage: React.FC = () => {
                                                             {invoice.proofStatus === 'rejected' ? 'Upload again' : 'Upload screenshot'}
                                                         </button>
                                                     )}
-                                                    {invoice.status !== InvoiceStatus.Paid && invoice.proofStatus !== 'submitted' && online && (
+                                                    {invoice.status !== InvoiceStatus.Paid && !invoice.waived && invoice.proofStatus !== 'submitted' && online && (
                                                         <button
                                                             type="button"
                                                             onClick={async () => {
