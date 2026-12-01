@@ -236,13 +236,22 @@ class _LoginScreenState extends State<LoginScreen>
                         ),
                       ),
                       const SizedBox(height: 24),
-                      // Register link
+                      // Existing families must sign in, never register again;
+                      // Register is only for a family new to the academy.
+                      Text(
+                        'Already with Nadanaloga? Just sign in above with the phone number you gave the academy.',
+                        textAlign: TextAlign.center,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           Text(
-                            "Don't have an account? ",
-                            style: AppTextStyles.bodyMedium.copyWith(
+                            'New to the academy? ',
+                            style: AppTextStyles.caption.copyWith(
                               color: AppColors.textSecondary,
                             ),
                           ),
@@ -250,7 +259,7 @@ class _LoginScreenState extends State<LoginScreen>
                             onTap: () => context.push('/register'),
                             child: Text(
                               'Register',
-                              style: AppTextStyles.bodyMedium.copyWith(
+                              style: AppTextStyles.caption.copyWith(
                                 color: AppColors.primary,
                                 fontWeight: FontWeight.w600,
                               ),

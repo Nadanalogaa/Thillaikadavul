@@ -2729,7 +2729,7 @@ async function startServer() {
             }
 
             if (result.rows.length === 0) {
-                return res.status(401).json({ message: 'Invalid credentials.' });
+                return res.status(401).json({ message: 'Phone number or password is wrong. Existing families: sign in with the phone number given to the academy; if you have not set a password yet, use nadanaloga123. Still stuck? Call the office — do not register again.' });
             }
 
             // Find the account whose password matches. With email/user_id this is the single
@@ -2745,7 +2745,7 @@ async function startServer() {
                 return u.is_super_admin ? 0 : r === 'admin' ? 1 : r === 'teacher' ? 2 : r === 'parent' ? 3 : u.is_primary ? 4 : 5; };
             matches.sort((a, b) => rank(a) - rank(b) || Number(a.id) - Number(b.id));
             let user = matches[0] || null;
-            if (!user) return res.status(401).json({ message: 'Invalid credentials.' });
+            if (!user) return res.status(401).json({ message: 'Phone number or password is wrong. Existing families: sign in with the phone number given to the academy; if you have not set a password yet, use nadanaloga123. Still stuck? Call the office — do not register again.' });
             // A staff admin the super admin turned off cannot sign in.
             if (String(user.role || '').trim().toLowerCase() === 'admin' && user.is_super_admin !== true
                 && String(user.status || 'active').toLowerCase() !== 'active') {
