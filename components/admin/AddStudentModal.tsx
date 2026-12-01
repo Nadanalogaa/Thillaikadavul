@@ -148,7 +148,7 @@ const AddStudentModal: React.FC<AddStudentModalProps> = ({ isOpen, onClose, onSa
                             {Object.values(Sex).map(s => <option key={s} value={s}>{s}</option>)}
                         </select>
                     </Field>
-                    <Field label="Password" hint="Leave empty for the default 'password123'." span={2} htmlFor="password-add">
+                    <Field label="Password" hint="Leave empty for the default 'nadanaloga123' (the family is asked to change it at first sign-in)." span={2} htmlFor="password-add">
                         <input type="password" id="password-add" name="password" value={formData.password || ''} onChange={handleChange} className={inputClass} placeholder="Optional" />
                     </Field>
                     <Field label="Parent / guardian's name" span={2} htmlFor="fatherName-add">

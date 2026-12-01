@@ -625,7 +625,7 @@ export const registerUser = async (userData: Partial<User>[], sendEmails: boolea
       const completeUserData: any = {
         name: user.name || 'Student',
         email: user.email,
-        password: user.password || '123456',
+        password: user.password || 'nadanaloga123',
         role: user.role || 'Student'
       };
       

@@ -2511,6 +2511,11 @@ async function startServer() {
 
             // Parse JSON fields before returning
             const newUser = result.rows[0];
+            // Families and teachers made by the office start on the default
+            // password and are asked to set their own at first sign-in.
+            if (String(newUser.role || '').toLowerCase() !== 'admin') {
+                await pool.query('UPDATE users SET must_change_password = true WHERE id = $1', [newUser.id]);
+            }
 
             // Set super admin for primary admin email
             if (normalizedEmail === 'admin@nadanaloga.com') {
