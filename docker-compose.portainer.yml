@@ -51,6 +51,10 @@ services:
       # true = checkout shows only UPI (Google Pay / PhonePe). Enable UPI on the Razorpay account first.
       RAZORPAY_UPI_ONLY: ${RAZORPAY_UPI_ONLY:-false}
 
+      # Instagram reels on the families' app home (Meta system-user token, never expires)
+      INSTAGRAM_ACCESS_TOKEN: ${INSTAGRAM_ACCESS_TOKEN}
+      INSTAGRAM_ACCOUNT_ID: ${INSTAGRAM_ACCOUNT_ID:-17841405756443727}
+
       # WhatsApp admin alerts (Meta Cloud API)
       WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN}
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID}
