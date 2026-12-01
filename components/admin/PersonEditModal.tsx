@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FormModalShell, Section, Field, FieldGrid, PhotoPicker, inputClass, selectClass, textareaClass } from './FormModalShell';
 import { Person, getPerson, updatePerson, dateInput, isPlaceholderEmail } from '../../services/peopleAdminApi';
+import { resetPasswordToDefault } from '../../api';
 import { AdminBatch, listBatches, listCourses, NamedItem, slotLines } from '../../services/batchAdminApi';
 
 // One edit form for students and teachers, same layout for both. It saves
@@ -39,6 +40,8 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [familyEmail, setFamilyEmail] = useState('');
+    const [resetting, setResetting] = useState(false);
+    const [resetMsg, setResetMsg] = useState<string | null>(null);
 
     useEffect(() => {
         if (!isOpen || personId == null) return;
@@ -256,6 +259,25 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
                         <textarea rows={3} value={form.notes || ''} onChange={e => set('notes', e.target.value)} className={textareaClass} placeholder="Anything the academy should remember" />
                     </Section>
                 </>
+            )}
+            {person && isStudent && (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3 text-sm dark:border-amber-900/50 dark:bg-amber-900/10">
+                    <span className="text-gray-700 dark:text-gray-200">
+                        <span className="font-semibold">Forgot the password?</span> Put the family's sign-in back to the default (nadanaloga123); they set a new one at the next sign-in.
+                    </span>
+                    <button type="button" disabled={resetting}
+                        onClick={async () => {
+                            if (!window.confirm(`Reset ${person.name}'s family sign-in to the default password?`)) return;
+                            setResetting(true); setError(null);
+                            try { const r = await resetPasswordToDefault(person.id); setResetMsg(`Done. ${r.accounts} login${r.accounts === 1 ? '' : 's'} on this phone number now use nadanaloga123.`); }
+                            catch (e) { setError(e instanceof Error ? e.message : 'Could not reset.'); }
+                            finally { setResetting(false); }
+                        }}
+                        className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:bg-gray-800 dark:text-amber-200">
+                        {resetting ? 'Resetting…' : 'Reset to default password'}
+                    </button>
+                    {resetMsg && <span className="basis-full text-xs text-emerald-700 dark:text-emerald-300">{resetMsg}</span>}
+                </div>
             )}
         </FormModalShell>
     );

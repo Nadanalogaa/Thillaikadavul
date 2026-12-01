@@ -237,6 +237,7 @@ export const loginUser = async (email: string, password: string): Promise<User> 
       notes: user.notes,
       students: user.students || [],  // Add students array for parent accounts
       mustChangePassword: user.must_change_password === true,
+      defaultPassword: user.default_password === true,
       // Super admin can delete; staff admins (role Admin) cannot.
       isSuperAdmin: user.is_super_admin === true,
       // Every switchable profile behind this login (grouped by phone number).
@@ -2127,6 +2128,14 @@ export const createLeaveRequest = (body: { student_id?: number; from_date: strin
 export const decideLeaveRequest = (id: number, action: 'approve' | 'reject', note = '') =>
   leaveFetch(`/${id}/decide`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, note }) });
 export const cancelLeaveRequest = (id: number) => leaveFetch(`/${id}/cancel`, { method: 'POST' });
+
+/** Admin: put a family's logins back on the default password (changed at next sign-in). */
+export const resetPasswordToDefault = async (userId: string | number): Promise<{ ok: boolean; accounts: number }> => {
+  const r = await fetch(`/api/users/${userId}/reset-password`, { method: 'POST', credentials: 'include' });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.message || 'Could not reset the password.');
+  return d;
+};
 
 /** Undo a cancellation made by mistake: the class goes back to "not marked". */
 export const reinstateClass = (cancelledSessionId: number) =>

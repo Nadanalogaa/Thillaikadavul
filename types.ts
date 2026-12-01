@@ -210,6 +210,8 @@ export interface User {
   courseGrades?: { course_name?: string; grade_name?: string; monthly_fee?: number; currency?: string; discount_percentage?: number; net_amount?: number }[];
   batchNames?: string[];
   mustChangePassword?: boolean;
+  /** Students list: the family's login is still on the default password (never signed in / not changed). */
+  defaultPassword?: boolean;
   /** Every switchable profile behind this login (grouped by phone number). */
   profiles?: UserProfile[];
   /** Set client-side once the user has picked a profile this session. */

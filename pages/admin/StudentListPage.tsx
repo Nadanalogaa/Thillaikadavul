@@ -58,6 +58,7 @@ const StudentListPage: React.FC = () => {
     const [sortConfig, setSortConfig] = useState<SortConfig>(null);
     const [gradeFilter, setGradeFilter] = useState('');
     const [discountFilter, setDiscountFilter] = useState(''); // '', 'yes', 'no'
+    const [passwordFilter, setPasswordFilter] = useState(''); // '', 'default', 'own'
     // ?course=<name> opens the list filtered to that course (dashboard course tiles).
     const [courseFilters, setCourseFilters] = useState<string[]>(() => {
         const c = new URLSearchParams(window.location.search).get('course');
@@ -209,6 +210,8 @@ const StudentListPage: React.FC = () => {
                 if (discountFilter === 'yes' && !hasDisc) return false;
                 if (discountFilter === 'no' && hasDisc) return false;
             }
+            if (passwordFilter === 'default' && !student.defaultPassword) return false;
+            if (passwordFilter === 'own' && student.defaultPassword) return false;
             
             if (courseFilters.length > 0) {
                 if (!student.courses || student.courses.length === 0) return false;
@@ -275,7 +278,7 @@ const StudentListPage: React.FC = () => {
         }
 
         return processStudents;
-    }, [students, searchQuery, gradeFilter, discountFilter, preferenceFilter, courseFilters, batchFilter, sortConfig, batches, studentBatchEnrollments]);
+    }, [students, searchQuery, gradeFilter, discountFilter, passwordFilter, preferenceFilter, courseFilters, batchFilter, sortConfig, batches, studentBatchEnrollments]);
 
     const areAllVisibleSelected = useMemo(() =>
         filteredAndSortedStudents.length > 0 &&
@@ -523,13 +526,18 @@ const StudentListPage: React.FC = () => {
                         <option value="yes">Has discount</option>
                         <option value="no">No discount</option>
                     </select>
+                    <select id="pwd-filter" aria-label="Password" value={passwordFilter} onChange={e => setPasswordFilter(e.target.value)} title="Whether the family has set its own password yet" className={`form-select h-9 rounded-lg border-gray-300 py-1 pl-3 pr-8 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white ${passwordFilter ? 'border-indigo-400 bg-indigo-50 text-indigo-800' : ''}`}>
+                        <option value="">Any password</option>
+                        <option value="default">Default password</option>
+                        <option value="own">Own password set</option>
+                    </select>
                     <select id="pref-filter" aria-label="Class mode" value={preferenceFilter} onChange={e => setPreferenceFilter(e.target.value)} className={`form-select h-9 rounded-lg border-gray-300 py-1 pl-3 pr-8 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white ${preferenceFilter ? 'border-indigo-400 bg-indigo-50 text-indigo-800' : ''}`}>
                         <option value="">Online &amp; offline</option>
                         <option value={ClassPreference.Online}>Online</option>
                         <option value={ClassPreference.Offline}>Offline</option>
                     </select>
                     {(() => {
-                        const active = [searchQuery, gradeFilter, discountFilter, preferenceFilter, batchFilter].filter(Boolean).length + (courseFilters.length ? 1 : 0);
+                        const active = [searchQuery, gradeFilter, discountFilter, passwordFilter, preferenceFilter, batchFilter].filter(Boolean).length + (courseFilters.length ? 1 : 0);
                         return active > 0 ? (
                             <button type="button" onClick={() => { setSearchQuery(''); setGradeFilter(''); setDiscountFilter(''); setPreferenceFilter(''); setBatchFilter(''); setCourseFilters([]); }}
                                 className="h-9 rounded-lg px-2 text-sm font-medium text-indigo-600 hover:bg-indigo-50 dark:text-indigo-300">Clear ({active})</button>
@@ -607,7 +615,12 @@ const StudentListPage: React.FC = () => {
                                                         </div>
                                                     ) : <span className="rounded-md bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700">Not in a batch</span>}
                                                 </td>
-                                                <td className="px-3 py-2.5 align-top whitespace-nowrap text-gray-700 dark:text-gray-200">{user.contactNumber ? <a href={`tel:${user.contactNumber}`} className="hover:text-brand-primary">{user.contactNumber}</a> : '—'}</td>
+                                                <td className="px-3 py-2.5 align-top whitespace-nowrap text-gray-700 dark:text-gray-200">
+                                                {user.contactNumber ? <a href={`tel:${user.contactNumber}`} className="hover:text-brand-primary">{user.contactNumber}</a> : '—'}
+                                                <span className={`block text-[11px] ${user.defaultPassword ? 'text-amber-600' : 'text-gray-400'}`} title={user.defaultPassword ? 'The family has not set its own password yet (signs in with nadanaloga123)' : 'The family has set its own password'}>
+                                                    {user.defaultPassword ? 'Default password' : 'Own password'}
+                                                </span>
+                                            </td>
                                                 <td className="px-3 py-2.5 align-top"><select value={user.status || 'Active'} onChange={(e) => handleStatusChange(user.id, e.target.value as UserStatus, user.name)}
                                                         onClick={(e) => e.stopPropagation()} aria-label="Status"
                                                         className={`form-select w-[6.5rem] rounded-lg py-1 pl-2 pr-7 text-xs ${String(user.status || 'Active').toLowerCase() === 'active' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-gray-300 text-gray-600'}`}>

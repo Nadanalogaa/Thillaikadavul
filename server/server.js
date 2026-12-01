@@ -3791,11 +3791,16 @@ Please review and approve this registration in the admin panel.`;
                      FROM invoices WHERE LOWER(status) = 'paid' AND student_id = ANY($1)
                      GROUP BY student_id`, [studentIds]);
                 const paidMap = new Map(paidRows.rows.map(r => [r.student_id, r.last_paid]));
+                const parentIds = [...new Set(users.filter(u => u.parent_id).map(u => Number(u.parent_id)))];
+                const parentPwd = new Map(parentIds.length ? (await pool.query(
+                    'SELECT id, must_change_password FROM users WHERE id = ANY($1::int[])', [parentIds])).rows
+                    .map(r => [Number(r.id), r.must_change_password === true]) : []);
                 for (const u of users) {
                     if (String(u.role).toLowerCase() === 'student') {
                         u.course_grades = gradeMap.get(u.id) || [];
                         u.batch_names = batchMap.get(u.id) || [];
                         u.last_paid = paidMap.get(u.id) || null;
+                        u.default_password = u.parent_id ? (parentPwd.get(Number(u.parent_id)) ?? false) : u.must_change_password === true;
                     }
                 }
             }
@@ -4097,6 +4102,26 @@ Please review and approve this registration in the admin panel.`;
     });
 
     // Restore user
+    app.post('/api/users/:id/reset-password', ensureAdmin, async (req, res) => {
+        try {
+            const u = (await pool.query('SELECT id, role, contact_number FROM users WHERE id = $1 AND is_deleted = false', [req.params.id])).rows[0];
+            if (!u) return res.status(404).json({ message: 'User not found.' });
+            if (String(u.role || '').toLowerCase() === 'admin') return res.status(403).json({ message: 'Admin passwords are changed by the admin themselves.' });
+            const hash = await bcrypt.hash(process.env.DEFAULT_FAMILY_PASSWORD || 'nadanaloga123', 10);
+            const digits = String(u.contact_number || '').replace(/\D/g, '');
+            const r = digits.length >= 7 && String(u.role || '').toLowerCase() !== 'teacher'
+                ? await pool.query(
+                    `UPDATE users SET password = $1, must_change_password = true, updated_at = NOW()
+                      WHERE is_deleted = false AND LOWER(role) IN ('parent', 'student') AND ${phoneMatchSql('$2')} RETURNING id`, [hash, digits])
+                : await pool.query('UPDATE users SET password = $1, must_change_password = true, updated_at = NOW() WHERE id = $2 RETURNING id', [hash, u.id]);
+            console.log(`[Password] ${req.session.user.name || 'Admin'} reset ${r.rows.length} login(s) for user ${u.id} to the default password`);
+            res.json({ ok: true, accounts: r.rows.length });
+        } catch (error) {
+            console.error('Error resetting password:', error);
+            res.status(500).json({ message: 'Server error resetting the password.' });
+        }
+    });
+
     app.post('/api/users/:id/restore', ensureAdmin, async (req, res) => {
         try {
             const { id } = req.params;
