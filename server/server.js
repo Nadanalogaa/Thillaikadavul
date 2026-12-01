@@ -1277,9 +1277,13 @@ async function startServer() {
     // ('app' / 'app-web' for the iPhone web app); the website sends nothing.
     const clientOf = (req) => {
         const h = String(req.headers['x-nadanaloga-client'] || '').toLowerCase();
+        const ua = String(req.headers['user-agent'] || '');
         if (h === 'app') return 'android';
         if (h === 'app-web') return 'iphone';
-        if (/\/app\//.test(String(req.headers.referer || ''))) return 'iphone';
+        // The Android app's HTTP client announces itself as Dart (older builds send no header).
+        if (/^Dart\//i.test(ua) || /\bdart:io\b/i.test(ua)) return 'android';
+        // The iPhone app is the web build served under /app/.
+        if (/\/app\//.test(String(req.headers.referer || ''))) return /iPhone|iPad|Macintosh/i.test(ua) ? 'iphone' : 'android';
         return 'website';
     };
     // Audit log: every POST/PUT/PATCH/DELETE on the API, recorded when the
@@ -1318,7 +1322,15 @@ async function startServer() {
             try {
                 const me = req.session?.user;
                 const body = auditBody(req.body);
-                const target = body?.name || body?.student_id || body?.batch_id || body?.invoice_ids || req.params?.id || (req.path.match(/\/(\d+)(\/|$)/) || [])[1] || null;
+                // What the action was done to, in words: a name, 'bills 1379, 820', 'student 1234', 'batch 12'.
+                const idInPath = (req.path.match(/\/(\d+)(\/|$)/) || [])[1];
+                const target = body?.name ? String(body.name)
+                    : body?.invoice_ids ? `bills ${String(body.invoice_ids).replace(/,/g, ', ')}`
+                    : body?.student_id ? `student ${body.student_id}`
+                    : body?.batch_id ? `batch ${body.batch_id}${body.date ? ` on ${body.date}` : ''}`
+                    : body?.cancelled_session_id ? `class ${body.cancelled_session_id}`
+                    : idInPath ? (/\/invoices\//.test(req.path) ? `bill ${idInPath}` : /\/users\//.test(req.path) ? `person ${idInPath}` : /\/leave-requests\//.test(req.path) ? `leave ${idInPath}` : `#${idInPath}`)
+                    : null;
                 pool.query(
                     `INSERT INTO audit_log (actor_id, actor_name, actor_role, method, route, action, target, status, ip, client, details)
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,

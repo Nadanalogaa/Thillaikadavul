@@ -143,7 +143,7 @@ const AuditLogPage: React.FC = () => {
             <div className={`${card} overflow-x-auto`}>
                 <table className="w-full text-sm">
                     <thead className={dark ? 'bg-gray-900/40' : 'bg-gray-50'}>
-                        <tr>{['When', 'Who', 'Did', 'Target', 'From', 'Result'].map(h => <th key={h} className={`px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide ${muted}`}>{h}</th>)}</tr>
+                        <tr>{['When', 'Who', 'Did what', 'To whom / what', 'From', 'Result'].map(h => <th key={h} className={`px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide ${muted}`}>{h}</th>)}</tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                         {!rows && <tr><td colSpan={6} className={`px-3 py-8 text-center ${muted}`}>Loading…</td></tr>}

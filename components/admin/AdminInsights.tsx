@@ -259,7 +259,7 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
                         hint={data.signups_pending ? 'Self-registered, waiting for approval' : 'None waiting'} tone={data.signups_pending ? 'warn' : 'neutral'}
                         onClick={() => navigate('/admin/students?added=pending')} />
                     <Tile icon={Users} label="Using the app" value={data.app_usage ? `${data.app_usage.signed_in} / ${data.app_usage.students}` : '—'}
-                        hint={data.app_usage ? `${data.app_usage.active_30d} active this month · ${data.app_usage.students - data.app_usage.signed_in} never signed in` : ''}
+                        hint={data.app_usage ? `Android ${data.app_usage.android} · iPhone ${data.app_usage.iphone} · never ${data.app_usage.students - data.app_usage.signed_in}` : ''}
                         tone={data.app_usage && data.app_usage.students && data.app_usage.signed_in / data.app_usage.students < 0.5 ? 'warn' : 'neutral'}
                         onClick={() => navigate('/admin/students?app=never')} />
                     <Tile icon={CalendarDays} label="Leave requests" value={data.leave_requests?.pending || 0}
