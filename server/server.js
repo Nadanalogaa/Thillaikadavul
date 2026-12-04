@@ -993,6 +993,11 @@ async function startServer() {
             try {
                 await client.query(`CREATE SEQUENCE IF NOT EXISTS user_id_seq START WITH 1`);
                 console.log('[DB] ✓ Ensured user_id_seq sequence exists');
+                await client.query(`
+                    SELECT setval('user_id_seq', GREATEST(
+                        (SELECT last_value FROM user_id_seq),
+                        COALESCE((SELECT MAX(CAST(substring(user_id from '^NDA-[0-9]{4}-([0-9]+)$') AS bigint)) FROM users
+                                   WHERE user_id ~ '^NDA-[0-9]{4}-[0-9]+$'), 0)))`);
 
                 // Backfill user_id for any users that don't have one
                 const usersWithoutId = await client.query(
@@ -1751,6 +1756,19 @@ async function startServer() {
         }
     };
 
+    // The next NDA-YYYY-NNNN ID that no one has (skips any number taken by a
+    // record imported or added with its own ID).
+    const nextFreeUserId = async (db = pool) => {
+        const year = new Date().getFullYear();
+        for (let i = 0; i < 200; i++) {
+            const seq = (await db.query(`SELECT nextval('user_id_seq') AS seq`)).rows[0].seq;
+            const id = `NDA-${year}-${String(seq).padStart(4, '0')}`;
+            const taken = (await db.query('SELECT 1 FROM users WHERE user_id = $1', [id])).rows.length;
+            if (!taken) return id;
+        }
+        throw new Error('Could not find a free student ID.');
+    };
+
     // Assign a newly-created student's grade for each course, from a
     // [{course_id, grade_id}] list optionally sent at registration time.
     const assignCourseGradesForStudent = async (studentId, courseGrades) => {
@@ -1790,9 +1808,7 @@ async function startServer() {
             headEmail = r.rows[0]?.email || existing.email;
         }
 
-        const year = new Date().getFullYear();
-        const seqResult = await pool.query(`SELECT nextval('user_id_seq') as seq`);
-        const generatedUserId = `NDA-${year}-${String(seqResult.rows[0].seq).padStart(4, '0')}`;
+        const generatedUserId = await nextFreeUserId();
         // A child with no address of their own gets a placeholder the system
         // recognises as one (isRealEmail, is_child_placeholder), so notices go
         // to the parent via resolveFeeContact. Deriving it from the parent's
@@ -2534,7 +2550,7 @@ async function startServer() {
                 const year = new Date().getFullYear();
                 const hash = await bcrypt.hash(password, 10);
                 const today = new Date().toISOString().slice(0, 10);
-                const nextUserId = async () => `NDA-${year}-${String((await client.query(`SELECT nextval('user_id_seq') AS seq`)).rows[0].seq).padStart(4, '0')}`;
+                const nextUserId = () => nextFreeUserId(client);
                 const modeOf = (l) => (String(l.mode || '') === 'academy' ? 'Offline' : 'Online');
                 const notes = [`Registered on the website ${today}`, country ? `Country: ${country}` : ''].filter(Boolean).join(' · ');
                 const insert = async (u) => {
@@ -2704,9 +2720,7 @@ async function startServer() {
             const hashedPassword = await bcrypt.hash(password, 10);
 
             // Generate user_id (NDA-YYYY-XXXX)
-            const year = new Date().getFullYear();
-            const seqResult = await pool.query(`SELECT nextval('user_id_seq') as seq`);
-            const generatedUserId = `NDA-${year}-${String(seqResult.rows[0].seq).padStart(4, '0')}`;
+            const generatedUserId = await nextFreeUserId();
 
             const result = await pool.query(
                 'INSERT INTO users (name, email, password, role, class_preference, photo_url, dob, sex, contact_number, address, date_of_joining, courses, father_name, standard, school_name, grade, notes, course_expertise, educational_qualifications, employment_type, user_id, preferred_location_id, parent_id, display_name, is_primary) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25) RETURNING *',
@@ -2816,7 +2830,9 @@ async function startServer() {
             res.status(201).json(parsedUser);
         } catch (error) {
             console.error('Registration error:', error);
-            res.status(500).json({ message: 'Server error during registration.' });
+            res.status(500).json({ message: isAdminUser(req)
+                ? `Could not save: ${error.detail || error.message || 'server error'}`
+                : 'Server error during registration.' });
         }
     });
 
@@ -3926,7 +3942,9 @@ Please review and approve this registration in the admin panel.`;
             });
         } catch (error) {
             console.error('Registration error:', error);
-            res.status(500).json({ message: 'Server error during registration.' });
+            res.status(500).json({ message: isAdminUser(req)
+                ? `Could not save: ${error.detail || error.message || 'server error'}`
+                : 'Server error during registration.' });
         }
     });
 
@@ -4151,9 +4169,7 @@ Please review and approve this registration in the admin panel.`;
             }
 
             // Generate user_id (NDA-YYYY-XXXX)
-            const year = new Date().getFullYear();
-            const seqResult = await pool.query(`SELECT nextval('user_id_seq') as seq`);
-            const generatedUserId = `NDA-${year}-${String(seqResult.rows[0].seq).padStart(4, '0')}`;
+            const generatedUserId = await nextFreeUserId();
 
             // Unique, non-functional placeholder. See the note on the other
             // child-creation path: a +tag on the parent's address reads as a
@@ -10906,8 +10922,7 @@ Please review and approve this registration in the admin panel.`;
             if ((await pool.query('SELECT 1 FROM users WHERE LOWER(email) = $1', [email])).rows.length) {
                 return res.status(409).json({ message: 'Someone already uses this email.' });
             }
-            const seq = (await pool.query(`SELECT nextval('user_id_seq') AS seq`)).rows[0].seq;
-            const uid = `NDA-${new Date().getFullYear()}-${String(seq).padStart(4, '0')}`;
+            const uid = await nextFreeUserId();
             const hash = await bcrypt.hash(password, 10);
             const row = (await pool.query(
                 `INSERT INTO users (name, display_name, email, password, role, status, contact_number, user_id, is_super_admin, must_change_password)
