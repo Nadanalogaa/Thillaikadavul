@@ -665,6 +665,31 @@ async function startServer() {
                 await client.query(`ALTER TABLE class_sessions ADD COLUMN IF NOT EXISTS closed_at TIMESTAMPTZ`);
                 await client.query(`ALTER TABLE class_sessions ADD COLUMN IF NOT EXISTS closed_by_name VARCHAR(200)`);
                 await client.query(`ALTER TABLE class_sessions ADD COLUMN IF NOT EXISTS reminded_at TIMESTAMPTZ`);
+                // School holidays: no classes anywhere that day; families see the list.
+                await client.query(`CREATE TABLE IF NOT EXISTS holidays (
+                    id SERIAL PRIMARY KEY, holiday_date DATE NOT NULL UNIQUE, name VARCHAR(120) NOT NULL, note TEXT,
+                    created_by INTEGER, created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW())`);
+                // One student's make-up: absent from a class, attends another batch's
+                // class (any batch) on a later day. Shown on that batch's roster.
+                await client.query(`CREATE TABLE IF NOT EXISTS student_makeups (
+                    id SERIAL PRIMARY KEY, student_id INTEGER NOT NULL,
+                    missed_session_id INTEGER, missed_date DATE, missed_batch_id INTEGER,
+                    batch_id INTEGER NOT NULL, makeup_date DATE NOT NULL,
+                    status VARCHAR(20) NOT NULL DEFAULT 'scheduled',
+                    note TEXT, created_by INTEGER, created_by_name VARCHAR(200),
+                    created_at TIMESTAMPTZ DEFAULT NOW(), updated_at TIMESTAMPTZ DEFAULT NOW())`);
+                await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS uniq_student_makeup_live
+                    ON student_makeups (student_id, batch_id, makeup_date) WHERE status <> 'cancelled'`);
+                await client.query(`CREATE INDEX IF NOT EXISTS idx_student_makeups_target ON student_makeups (batch_id, makeup_date)`);
+                // The four default holidays, once (the admin edits or removes them later).
+                await client.query(`CREATE TABLE IF NOT EXISTS app_settings (key VARCHAR(64) PRIMARY KEY, value TEXT, updated_at TIMESTAMPTZ DEFAULT NOW(), updated_by INTEGER)`);
+                const seeded = (await client.query(`SELECT 1 FROM app_settings WHERE key = 'holidays_seeded'`).catch(() => ({ rows: [1] }))).rows.length;
+                if (!seeded) {
+                    for (const [d, n] of [['2027-01-15', 'Pongal'], ['2027-08-25', 'Gokulashtami'], ['2027-09-04', 'Vinayaka Chathurthi'], ['2027-10-29', 'Deepavali']]) {
+                        await client.query(`INSERT INTO holidays (holiday_date, name, note) VALUES ($1, $2, 'Default holiday: please check the date') ON CONFLICT (holiday_date) DO NOTHING`, [d, n]);
+                    }
+                    await client.query(`INSERT INTO app_settings (key, value) VALUES ('holidays_seeded', 'true') ON CONFLICT (key) DO NOTHING`).catch(() => {});
+                }
         // Overseas families: billed in their own currency (USD, GBP, …) from the
         // overseas fee list, and they pay online by card. NULL = India (INR,
         // pays by UPI screenshot; no online payment).
@@ -1594,6 +1619,7 @@ async function startServer() {
         { key: 'content.notice',           group: 'Academy news', label: 'New notice' },
         { key: 'content.material',         group: 'Academy news', label: 'New study material' },
         { key: 'content.grade_exam',       group: 'Academy news', label: 'Grade exam' },
+        { key: 'content.holiday',          group: 'Academy news', label: 'Holiday announced', detail: 'When the admin adds or changes a school holiday.' },
     ];
     const NOTIFICATION_EVENT_KEYS = new Set(NOTIFICATION_EVENTS.map(e => e.key));
     // An event with no saved setting: in the app and as a push, not by email.
@@ -7475,8 +7501,10 @@ Please review and approve this registration in the admin panel.`;
             params
         );
         // A batch can meet at different times on different days (time_slots);
-        // use this day's slot, not the batch-wide start/end time.
-        const rows = result.rows.map(b => {
+        // use this day's slot, not the batch-wide start/end time. On a school
+        // holiday no regular class runs (make-up classes still do).
+        const isHoliday = (await holidaysIn(dateIso, dateIso)).has(dateIso);
+        const rows = (isHoliday ? [] : result.rows).map(b => {
             let slots = b.time_slots;
             if (typeof slots === 'string') { try { slots = JSON.parse(slots); } catch { slots = []; } }
             const slot = Array.isArray(slots) ? slots.find(s => s && s.day === dayName) : null;
@@ -7539,6 +7567,10 @@ Please review and approve this registration in the admin panel.`;
                     status: session ? session.status : 'not_marked',
                     marked_at: session ? session.marked_at : null,
                     cancel_reason: session ? session.cancel_reason : null,
+                    // Students from other batches attending this class as a make-up.
+                    makeup_guests: (await pool.query(
+                        `SELECT COUNT(*)::int AS n FROM student_makeups WHERE batch_id = $1 AND makeup_date = $2 AND status <> 'cancelled'`,
+                        [b.id, date])).rows[0].n,
                 });
             }
             res.json(out);
@@ -7576,6 +7608,14 @@ Please review and approve this registration in the admin panel.`;
             const onLeave = new Set(ids.length ? (await pool.query(
                 `SELECT user_id FROM leave_requests WHERE kind = 'student' AND status = 'approved' AND user_id = ANY($1::int[])
                     AND from_date <= $2 AND to_date >= $2`, [ids.map(Number), date])).rows.map(r => Number(r.user_id)) : []);
+            // Make-up guests: students of other batches attending this class.
+            const guests = (await pool.query(
+                `SELECT m.id AS makeup_id, m.student_id, to_char(m.missed_date, 'YYYY-MM-DD') AS missed_date,
+                        u.name, u.photo_url, mb.batch_name AS missed_batch
+                   FROM student_makeups m JOIN users u ON u.id = m.student_id
+                   LEFT JOIN batches mb ON mb.id = m.missed_batch_id
+                  WHERE m.batch_id = $1 AND m.makeup_date = $2 AND m.status <> 'cancelled' AND u.is_deleted = false
+                  ORDER BY u.name`, [batch_id, date])).rows.filter(g => !ids.map(Number).includes(Number(g.student_id)));
             res.json({
                 batch: {
                     id: batch.id, batch_name: batch.batch_name, course_name: batch.course_name,
@@ -7593,7 +7633,18 @@ Please review and approve this registration in the admin panel.`;
                     on_leave: onLeave.has(Number(st.id)),
                     status: byStudent.get(String(st.id))?.status || (onLeave.has(Number(st.id)) ? 'excused' : 'present'),
                     remark: byStudent.get(String(st.id))?.remark || null,
-                })),
+                })).concat(guests.map(g => ({
+                    id: String(g.student_id),
+                    name: g.name,
+                    photo_url: g.photo_url,
+                    on_leave: false,
+                    // Shown with a make-up mark; counts on the student's own record.
+                    makeup: true,
+                    makeup_id: g.makeup_id,
+                    makeup_for: g.missed_date ? `${g.missed_batch ? g.missed_batch + ' · ' : ''}${g.missed_date}` : (g.missed_batch || null),
+                    status: byStudent.get(String(g.student_id))?.status || 'present',
+                    remark: byStudent.get(String(g.student_id))?.remark || null,
+                }))),
             });
         } catch (error) {
             console.error('Error loading roster:', error);
@@ -7653,6 +7704,14 @@ Please review and approve this registration in the admin panel.`;
                 if ((status === 'absent' || status === 'late') && previous.get(String(entry.student_id)) !== status) {
                     newlyAbsent.push({ studentId: entry.student_id, status });
                 }
+            }
+            // A make-up guest's mark settles their make-up (attended / missed).
+            for (const entry of entries) {
+                const st = ['present', 'late'].includes(entry.status) ? 'attended' : 'absent';
+                await client.query(
+                    `UPDATE student_makeups SET status = $1, updated_at = NOW()
+                      WHERE batch_id = $2 AND makeup_date = $3 AND student_id = $4 AND status <> 'cancelled'`,
+                    [st, batch_id, date, entry.student_id]);
             }
             // Attendance on a make-up class = the make-up is done: close it.
             if (session.status === 'makeup') {
@@ -7804,6 +7863,28 @@ Please review and approve this registration in the admin panel.`;
     const niceDay = (iso) => new Date(`${String(iso).slice(0, 10)}T12:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
     const niceTime = (t) => { if (!t) return ''; const [h, m] = String(t).split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`; };
     const canRunBatch = teachesBatch;
+
+    // School holidays between two dates: Map 'YYYY-MM-DD' -> name.
+    const holidaysIn = async (from, to) => new Map((await pool.query(
+        `SELECT to_char(holiday_date, 'YYYY-MM-DD') AS d, name FROM holidays WHERE holiday_date BETWEEN $1 AND $2`,
+        [from, to])).rows.map(r => [r.d, r.name]));
+    // How many classes one session counts as: one per hour, so a two-hour
+    // class (e.g. one long day a week) counts as two. 1 h 45 m or more = 2.
+    const slotUnits = (start, end) => {
+        const m = (t) => { const x = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return x ? Number(x[1]) * 60 + Number(x[2]) : null; };
+        const a = m(start), b = m(end);
+        if (a == null || b == null || b <= a) return 1;
+        return Math.max(1, Math.floor((b - a + 15) / 60));
+    };
+    // The batch's slot on a weekday (time_slots, else its days + times).
+    const slotOnDay = (b, iso) => {
+        const wd = WEEKDAY_NAMES[new Date(`${iso}T12:00:00Z`).getUTCDay()];
+        let t = b.time_slots;
+        if (typeof t === 'string') { try { t = JSON.parse(t); } catch { t = []; } }
+        if (Array.isArray(t) && t.length) return t.find(x => x && String(x.day || '').slice(0, 3).toLowerCase() === wd.slice(0, 3).toLowerCase()) || null;
+        return (Array.isArray(b.days) && b.days.some(d => String(d).slice(0, 3).toLowerCase() === wd.slice(0, 3).toLowerCase()))
+            ? { day: wd, start_time: b.start_time, end_time: b.end_time } : null;
+    };
 
     // Schedule (or move) the make-up for a cancelled class: admin or the batch's teacher.
     app.post('/api/attendance/makeup', ensureAuthenticated, async (req, res) => {
@@ -8139,17 +8220,64 @@ Please review and approve this registration in the admin panel.`;
                         to_char(cb.session_date, 'YYYY-MM-DD') AS makeup_date,
                         to_char(cb.start_time, 'HH24:MI') AS makeup_start, to_char(cb.end_time, 'HH24:MI') AS makeup_end,
                         (s.closed_at IS NOT NULL OR cb.marked_at IS NOT NULL) AS made_up
+                        , NOT ($1 = ANY(COALESCE(b.student_ids, ARRAY[]::int[]))) AS guest,
+                        s.id AS session_id, s.batch_id, to_char(s.start_time, 'HH24:MI') AS start_time, to_char(s.end_time, 'HH24:MI') AS end_time
                  FROM class_sessions s
                  JOIN batches b ON b.id = s.batch_id
                  LEFT JOIN courses c ON c.id = b.course_id
                  LEFT JOIN attendance a ON a.session_id = s.id AND a.student_id = $1
                  LEFT JOIN class_sessions mf ON mf.id = s.makeup_for
                  LEFT JOIN class_sessions cb ON cb.id = s.compensated_by
-                 WHERE $1 = ANY(COALESCE(b.student_ids, ARRAY[]::int[]))
+                 WHERE ($1 = ANY(COALESCE(b.student_ids, ARRAY[]::int[])) OR a.id IS NOT NULL)
                    AND s.session_date BETWEEN $2 AND $3
                  ORDER BY s.session_date DESC`,
                 [studentId, from, to]
             )).rows;
+            // This student's own make-ups (attending another batch's class).
+            const studentMakeups = (await pool.query(
+                `SELECT m.id, m.status, m.note, m.missed_session_id, to_char(m.missed_date, 'YYYY-MM-DD') AS missed_date,
+                        mb.batch_name AS missed_batch, to_char(m.makeup_date, 'YYYY-MM-DD') AS makeup_date,
+                        b.batch_name, c.name AS course_name, b.id AS batch_id
+                   FROM student_makeups m JOIN batches b ON b.id = m.batch_id
+                   LEFT JOIN courses c ON c.id = b.course_id LEFT JOIN batches mb ON mb.id = m.missed_batch_id
+                  WHERE m.student_id = $1 AND m.status <> 'cancelled'
+                  ORDER BY m.makeup_date DESC LIMIT 50`, [studentId])).rows;
+            const batchById = new Map((await pool.query('SELECT * FROM batches WHERE id = ANY($1::int[])',
+                [[...new Set(rows.map(r => Number(r.batch_id)).concat(studentMakeups.map(m => Number(m.batch_id))))]])).rows.map(b => [Number(b.id), b]));
+            for (const m of studentMakeups) {
+                const slot = batchById.get(Number(m.batch_id)) ? slotOnDay(batchById.get(Number(m.batch_id)), m.makeup_date) : null;
+                m.start_time = slot ? hhmm(slot.start_time) : null; m.end_time = slot ? hhmm(slot.end_time) : null;
+            }
+            // Each record: how many classes it counts as, and its own make-up.
+            for (const r of rows) {
+                const b = batchById.get(Number(r.batch_id));
+                const slot = b ? slotOnDay(b, r.session_date) : null;
+                r.units = r.session_status === 'makeup' ? slotUnits(r.start_time, r.end_time) : slotUnits(slot?.start_time, slot?.end_time);
+                const mk = studentMakeups.find(m => Number(m.missed_session_id) === Number(r.session_id));
+                r.student_makeup = mk ? { id: mk.id, date: mk.makeup_date, batch_name: mk.batch_name, status: mk.status } : null;
+                if (r.guest) { const g = studentMakeups.find(m => Number(m.batch_id) === Number(r.batch_id) && m.makeup_date === r.session_date); r.makeup_for_student = g ? (g.missed_date || null) : null; }
+                delete r.session_id; delete r.start_time; delete r.end_time;
+            }
+            // This month: classes expected from the timetable (holidays left
+            // out, a two-hour class = 2) against classes attended, make-ups included.
+            const monthFrom = `${todayIso().slice(0, 7)}-01`;
+            const monthTo = toDateStr(new Date(Number(monthFrom.slice(0, 4)), Number(monthFrom.slice(5, 7)), 0));
+            const ownBatches = (await pool.query(`SELECT * FROM batches WHERE $1 = ANY(COALESCE(student_ids, ARRAY[]::int[]))`, [studentId])).rows;
+            const hol = await holidaysIn(monthFrom, monthTo);
+            let expected = 0;
+            for (let d = monthFrom; d <= monthTo; d = isoAddDays(d, 1)) {
+                if (hol.has(d)) continue;
+                for (const b of ownBatches) { const sl = slotOnDay(b, d); if (sl) expected += slotUnits(sl.start_time, sl.end_time); }
+            }
+            const inMonth = rows.filter(r => r.session_date >= monthFrom && r.session_date <= monthTo && r.session_status !== 'cancelled');
+            const units = (list) => list.reduce((n, r) => n + (r.units || 1), 0);
+            const monthCounts = {
+                from: monthFrom, to: monthTo, expected,
+                attended: units(inMonth.filter(r => r.status === 'present' || r.status === 'late')),
+                absent: units(inMonth.filter(r => r.status === 'absent')),
+                makeups_attended: inMonth.filter(r => r.guest && (r.status === 'present' || r.status === 'late')).length,
+            };
+            monthCounts.remaining = Math.max(0, expected - monthCounts.attended - monthCounts.absent);
             // Make-ups still to come for this student's batches (owed or scheduled).
             const makeups = await makeupRows(
                 `s.batch_id IN (SELECT id FROM batches WHERE $1 = ANY(COALESCE(student_ids, ARRAY[]::int[]))) AND s.closed_at IS NULL`,
@@ -8170,13 +8298,271 @@ Please review and approve this registration in the admin panel.`;
                     made_up: rows.filter(r => r.session_status === 'cancelled' && r.made_up).length,
                     makeups_pending: makeups.length,
                     percentage: held.length ? Math.round((attended / held.length) * 100) : null,
+                    // Class counts (a two-hour class counts as 2).
+                    class_units: held.reduce((n, r) => n + (r.units || 1), 0),
+                    attended_units: held.filter(r => r.status === 'present' || r.status === 'late').reduce((n, r) => n + (r.units || 1), 0),
                 },
+                month: monthCounts,
                 records: rows,
                 makeups,
+                student_makeups: studentMakeups,
             });
         } catch (error) {
             console.error('Error loading student attendance:', error);
             res.status(500).json({ message: 'Server error loading attendance.' });
+        }
+    });
+
+    // ===================== Holidays =====================
+    // School-wide days off. Everyone signed in can read them (families see the
+    // list); the admin adds, edits or removes them at any time, even on the day.
+    app.get('/api/holidays', ensureAuthenticated, async (req, res) => {
+        try {
+            const all = req.query.all === '1' && isAdminUser(req);
+            const today = todayIso();
+            const rows = (await pool.query(
+                `SELECT id, to_char(holiday_date, 'YYYY-MM-DD') AS date, name, note FROM holidays
+                  WHERE ${all ? 'true' : 'holiday_date >= $1::date - 7'} ORDER BY holiday_date`, all ? [] : [today])).rows;
+            res.json(rows);
+        } catch (error) {
+            console.error('Error listing holidays:', error);
+            res.status(500).json({ message: 'Server error listing holidays.' });
+        }
+    });
+    const tellFamiliesHoliday = async (title, text) => {
+        try {
+            const ids = (await pool.query(`SELECT id FROM users WHERE LOWER(TRIM(role)) = 'student' AND is_deleted = false AND (status IS NULL OR LOWER(status) = 'active')`)).rows.map(r => r.id);
+            const told = new Set();
+            for (const sid of ids) {
+                const c = await resolveFeeContact(sid);
+                const uid = c?.userId || sid;
+                if (told.has(uid)) continue;
+                told.add(uid);
+                createNotificationForUser(uid, title, text, 'Info', 'content.holiday');
+            }
+            for (const t of (await pool.query(`SELECT id FROM users WHERE LOWER(TRIM(role)) = 'teacher' AND is_deleted = false`)).rows) {
+                if (!told.has(t.id)) createNotificationForUser(t.id, title, text, 'Info', 'content.holiday');
+            }
+        } catch (e) { console.error('[Holiday] notify failed:', e.message); }
+    };
+    const saveHoliday = async (req, res, id) => {
+        const date = String(req.body?.date || '');
+        const name = String(req.body?.name || '').trim().slice(0, 120);
+        const note = String(req.body?.note || '').trim().slice(0, 300) || null;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ message: 'Choose the date.' });
+        if (!name) return res.status(400).json({ message: 'Give the holiday a name, e.g. Deepavali.' });
+        try {
+            const row = id
+                ? (await pool.query(`UPDATE holidays SET holiday_date = $1, name = $2, note = $3, updated_at = NOW() WHERE id = $4
+                                      RETURNING id, to_char(holiday_date, 'YYYY-MM-DD') AS date, name, note`, [date, name, note, id])).rows[0]
+                : (await pool.query(`INSERT INTO holidays (holiday_date, name, note, created_by) VALUES ($1, $2, $3, $4)
+                                      RETURNING id, to_char(holiday_date, 'YYYY-MM-DD') AS date, name, note`, [date, name, note, req.session.user.id])).rows[0];
+            if (!row) return res.status(404).json({ message: 'Holiday not found.' });
+            res.json(row);
+            // Families and teachers are told when it is soon (within 60 days), unless switched off.
+            if (req.body?.notify !== false && date >= todayIso() && date <= isoAddDays(todayIso(), 60)) {
+                await tellFamiliesHoliday(id ? 'Holiday updated' : 'Holiday',
+                    `${name}: the academy is closed on ${niceDay(date)}${note ? ` (${note})` : ''}. There are no classes that day.`);
+            }
+        } catch (error) {
+            if (error.code === '23505') return res.status(409).json({ message: 'There is already a holiday on that date.' });
+            console.error('Error saving holiday:', error);
+            res.status(500).json({ message: 'Server error saving the holiday.' });
+        }
+    };
+    app.post('/api/holidays', ensureAdmin, (req, res) => saveHoliday(req, res, null));
+    app.put('/api/holidays/:id', ensureAdmin, (req, res) => saveHoliday(req, res, Number(req.params.id)));
+    app.delete('/api/holidays/:id', ensureAdmin, async (req, res) => {
+        try {
+            const r = await pool.query('DELETE FROM holidays WHERE id = $1 RETURNING id', [req.params.id]);
+            if (!r.rowCount) return res.status(404).json({ message: 'Holiday not found.' });
+            res.json({ ok: true });
+        } catch (error) {
+            console.error('Error deleting holiday:', error);
+            res.status(500).json({ message: 'Server error deleting the holiday.' });
+        }
+    });
+
+    // ===================== Student make-ups =====================
+    // A student who was absent attends a class of any batch on a later day.
+    // The admin arranges it; the student shows on that batch's roster with a
+    // make-up mark, and the class counts on the student's own record.
+    const studentMakeupRows = async (where, params) => (await pool.query(
+        `SELECT m.id, m.student_id, COALESCE(u.display_name, u.name) AS student_name, u.user_id,
+                m.status, m.note, m.created_by_name, m.missed_session_id,
+                to_char(m.missed_date, 'YYYY-MM-DD') AS missed_date, mb.batch_name AS missed_batch,
+                m.batch_id, b.batch_name, c.name AS course_name, t.name AS teacher_name,
+                to_char(m.makeup_date, 'YYYY-MM-DD') AS makeup_date
+           FROM student_makeups m JOIN users u ON u.id = m.student_id
+           JOIN batches b ON b.id = m.batch_id LEFT JOIN courses c ON c.id = b.course_id
+           LEFT JOIN users t ON t.id = b.teacher_id LEFT JOIN batches mb ON mb.id = m.missed_batch_id
+          WHERE ${where} ORDER BY m.makeup_date, b.batch_name`, params)).rows;
+    const withSlotTimes = async (rows) => {
+        const ids = [...new Set(rows.map(r => Number(r.batch_id)))];
+        const byId = new Map(ids.length ? (await pool.query('SELECT * FROM batches WHERE id = ANY($1::int[])', [ids])).rows.map(b => [Number(b.id), b]) : []);
+        return rows.map(r => { const sl = byId.get(Number(r.batch_id)) ? slotOnDay(byId.get(Number(r.batch_id)), r.makeup_date) : null;
+            return { ...r, start_time: sl ? hhmm(sl.start_time) : null, end_time: sl ? hhmm(sl.end_time) : null }; });
+    };
+
+    app.get('/api/student-makeups', ensureAdmin, async (req, res) => {
+        try {
+            const open = req.query.state !== 'all';
+            const rows = await studentMakeupRows(open ? `m.status = 'scheduled' AND m.makeup_date >= $1::date - 1` : `m.status <> 'cancelled' AND m.makeup_date >= $1::date - 60`, [todayIso()]);
+            res.json(await withSlotTimes(rows));
+        } catch (error) {
+            console.error('Error listing student make-ups:', error);
+            res.status(500).json({ message: 'Server error listing make-ups.' });
+        }
+    });
+
+    // Recent absences with no make-up yet: who to arrange one for.
+    app.get('/api/student-makeups/absences', ensureAdmin, async (req, res) => {
+        try {
+            const days = Math.min(90, Math.max(1, Number(req.query.days) || 30));
+            const rows = (await pool.query(
+                `SELECT a.student_id, COALESCE(u.display_name, u.name) AS student_name, u.user_id, u.contact_number AS phone,
+                        s.id AS session_id, to_char(s.session_date, 'YYYY-MM-DD') AS date, s.batch_id, b.batch_name, c.name AS course_name, b.course_id
+                   FROM attendance a JOIN class_sessions s ON s.id = a.session_id JOIN batches b ON b.id = s.batch_id
+                   JOIN users u ON u.id = a.student_id LEFT JOIN courses c ON c.id = b.course_id
+                  WHERE a.status = 'absent' AND s.status <> 'cancelled' AND s.session_date >= $1::date - $2::int
+                    AND u.is_deleted = false
+                    AND NOT EXISTS (SELECT 1 FROM student_makeups m WHERE m.missed_session_id = s.id AND m.student_id = a.student_id AND m.status <> 'cancelled')
+                  ORDER BY s.session_date DESC, student_name`, [todayIso(), days])).rows;
+            res.json(rows);
+        } catch (error) {
+            console.error('Error listing absences:', error);
+            res.status(500).json({ message: 'Server error listing absences.' });
+        }
+    });
+
+    // Classes a student could join as a make-up: every batch's class in the
+    // coming days (same course first), not on holidays or cancelled days.
+    app.get('/api/student-makeups/options', ensureAdmin, async (req, res) => {
+        try {
+            const studentId = Number(req.query.student_id);
+            const days = Math.min(30, Math.max(1, Number(req.query.days) || 14));
+            const courseId = req.query.course_id ? Number(req.query.course_id) : null;
+            const { date: today, time } = istNow();
+            const batches = await batchRowsWhere('true', []);
+            const hol = await holidaysIn(today, isoAddDays(today, days));
+            const cancelled = new Set((await pool.query(
+                `SELECT batch_id, to_char(session_date, 'YYYY-MM-DD') AS d FROM class_sessions WHERE status = 'cancelled' AND session_date BETWEEN $1 AND $2`,
+                [today, isoAddDays(today, days)])).rows.map(r => `${r.batch_id}:${r.d}`));
+            const out = [];
+            for (let i = 0; i <= days; i++) {
+                const d = isoAddDays(today, i);
+                if (hol.has(d)) continue;
+                for (const b of batches) {
+                    const sl = slotOnDay(b, d);
+                    if (!sl || cancelled.has(`${b.id}:${d}`)) continue;
+                    const end = hhmm(sl.end_time || sl.start_time);
+                    if (i === 0 && end && end <= time) continue;
+                    const members = Array.isArray(b.student_ids) ? b.student_ids.map(Number) : [];
+                    if (studentId && members.includes(studentId)) continue; // their own class
+                    out.push({ batch_id: Number(b.id), batch_name: b.batch_name, course_id: b.course_id ? Number(b.course_id) : null, course_name: b.course_name || null,
+                        teacher_name: b.teacher_name || null, mode: b.mode || null, date: d, day: isoWeekday(d), start_time: hhmm(sl.start_time), end_time: hhmm(sl.end_time),
+                        students: members.length, same_course: courseId ? Number(b.course_id) === courseId : false });
+                }
+            }
+            out.sort((a, c) => Number(c.same_course) - Number(a.same_course) || a.date.localeCompare(c.date) || a.start_time.localeCompare(c.start_time));
+            res.json(out);
+        } catch (error) {
+            console.error('Error listing make-up options:', error);
+            res.status(500).json({ message: 'Server error listing classes.' });
+        }
+    });
+
+    app.post('/api/student-makeups', ensureAdmin, async (req, res) => {
+        try {
+            const studentId = Number(req.body?.student_id);
+            const batchId = Number(req.body?.batch_id);
+            const date = String(req.body?.date || '');
+            const missedSessionId = req.body?.missed_session_id ? Number(req.body.missed_session_id) : null;
+            const note = String(req.body?.note || '').trim().slice(0, 300) || null;
+            if (!studentId || !batchId || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ message: 'Choose the student, the class and the date.' });
+            if (date < todayIso()) return res.status(400).json({ message: 'The make-up date cannot be in the past.' });
+            const student = (await pool.query(`SELECT id, COALESCE(display_name, name) AS name FROM users WHERE id = $1 AND is_deleted = false`, [studentId])).rows[0];
+            if (!student) return res.status(404).json({ message: 'Student not found.' });
+            const batch = (await batchRowsWhere('b.id = $1', [batchId]))[0];
+            if (!batch) return res.status(404).json({ message: 'Batch not found.' });
+            const sl = slotOnDay(batch, date);
+            const mk = (await pool.query(`SELECT status FROM class_sessions WHERE batch_id = $1 AND session_date = $2`, [batchId, date])).rows[0];
+            if (!sl && !(mk && mk.status === 'makeup')) return res.status(400).json({ message: `${batch.batch_name} has no class on ${niceDay(date)}. Choose a day it meets.` });
+            if (mk && mk.status === 'cancelled') return res.status(400).json({ message: `${batch.batch_name} on ${niceDay(date)} is cancelled. Choose another class.` });
+            if ((await holidaysIn(date, date)).has(date)) return res.status(400).json({ message: 'That day is a school holiday.' });
+            let missed = { date: req.body?.missed_date || null, batch_id: null };
+            if (missedSessionId) {
+                const ms = (await pool.query(`SELECT batch_id, to_char(session_date, 'YYYY-MM-DD') AS d FROM class_sessions WHERE id = $1`, [missedSessionId])).rows[0];
+                if (ms) missed = { date: ms.d, batch_id: Number(ms.batch_id) };
+            }
+            const row = (await pool.query(
+                `INSERT INTO student_makeups (student_id, missed_session_id, missed_date, missed_batch_id, batch_id, makeup_date, note, created_by, created_by_name)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+                [studentId, missedSessionId, missed.date, missed.batch_id, batchId, date, note, req.session.user.id, req.session.user.name || 'Admin'])).rows[0];
+            res.json({ ok: true, id: row.id });
+            const at = `${niceDay(date)}${sl?.start_time ? `, ${niceTime(sl.start_time)}${sl.end_time ? `–${niceTime(sl.end_time)}` : ''}` : ''}`;
+            await notifyAboutStudent(studentId, 'Make-up class arranged',
+                `${student.name} can attend a make-up class with ${batch.batch_name} on ${at}${missed.date ? ` (for the class missed on ${niceDay(missed.date)})` : ''}.`,
+                'attendance.class_off');
+            if (batch.teacher_id) createNotificationForUser(batch.teacher_id, 'Make-up student in your class',
+                `${student.name} joins ${batch.batch_name} on ${at} as a make-up. They are on your attendance list with a make-up mark.`, 'Info', 'attendance.class_off');
+        } catch (error) {
+            if (error.code === '23505') return res.status(409).json({ message: 'This student already has a make-up in that class on that day.' });
+            console.error('Error arranging student make-up:', error);
+            res.status(500).json({ message: 'Server error arranging the make-up.' });
+        }
+    });
+
+    app.delete('/api/student-makeups/:id', ensureAdmin, async (req, res) => {
+        try {
+            const r = await pool.query(`UPDATE student_makeups SET status = 'cancelled', updated_at = NOW() WHERE id = $1 AND status = 'scheduled' RETURNING id`, [req.params.id]);
+            if (!r.rowCount) return res.status(409).json({ message: 'Only a make-up that has not happened yet can be cancelled.' });
+            res.json({ ok: true });
+        } catch (error) {
+            console.error('Error cancelling student make-up:', error);
+            res.status(500).json({ message: 'Server error cancelling the make-up.' });
+        }
+    });
+
+    // ===================== Attendance by day =====================
+    // Every class on a day with its present / absent / late / excused counts
+    // and the names behind each (make-up guests flagged). Optional mode filter.
+    app.get('/api/attendance/day', ensureAdmin, async (req, res) => {
+        try {
+            const date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.date || '')) ? String(req.query.date) : todayIso();
+            const mode = String(req.query.mode || '').toLowerCase();
+            const holiday = (await holidaysIn(date, date)).get(date) || null;
+            let batches = await batchesOnDate(date, null);
+            if (mode === 'online') batches = batches.filter(b => String(b.mode || '').toLowerCase() === 'online');
+            if (mode === 'offline') batches = batches.filter(b => String(b.mode || '').toLowerCase() !== 'online');
+            const classes = [];
+            const totals = { classes: 0, marked: 0, not_marked: 0, cancelled: 0, present: 0, absent: 0, late: 0, excused: 0, makeup: 0 };
+            for (const b of batches) {
+                const session = await sessionFor(b.id, date);
+                const members = Array.isArray(b.student_ids) ? b.student_ids.map(Number) : [];
+                const marks = session ? (await pool.query(
+                    `SELECT a.student_id, a.status, COALESCE(u.display_name, u.name) AS name
+                       FROM attendance a JOIN users u ON u.id = a.student_id WHERE a.session_id = $1 ORDER BY name`, [session.id])).rows : [];
+                const guests = new Set((await pool.query(
+                    `SELECT student_id FROM student_makeups WHERE batch_id = $1 AND makeup_date = $2 AND status <> 'cancelled'`, [b.id, date])).rows.map(r => Number(r.student_id)));
+                const names = { present: [], absent: [], late: [], excused: [] };
+                for (const m of marks) if (names[m.status]) names[m.status].push({ id: Number(m.student_id), name: m.name, makeup: guests.has(Number(m.student_id)) && !members.includes(Number(m.student_id)) });
+                const state = session && session.status === 'cancelled' ? 'cancelled' : (session && session.marked_at ? 'marked' : 'not_marked');
+                const c = { batch_id: Number(b.id), batch_name: b.batch_name, course_name: b.course_name || null, teacher_name: b.teacher_name || null,
+                    mode: b.mode || null, start_time: hhmm(b.start_time), end_time: hhmm(b.end_time), is_makeup_class: !!b.is_makeup,
+                    students: members.length, makeup_guests: [...guests].filter(id => !members.includes(id)).length, state,
+                    cancel_reason: session && session.status === 'cancelled' ? (session.cancel_reason || null) : null,
+                    counts: { present: names.present.length, absent: names.absent.length, late: names.late.length, excused: names.excused.length },
+                    names };
+                totals.classes++; totals[state]++;
+                for (const k of ['present', 'absent', 'late', 'excused']) totals[k] += names[k].length;
+                totals.makeup += c.makeup_guests;
+                classes.push(c);
+            }
+            res.json({ date, holiday, totals, classes });
+        } catch (error) {
+            console.error('Error building attendance day:', error);
+            res.status(500).json({ message: 'Server error loading attendance for the day.' });
         }
     });
 
@@ -8277,9 +8663,11 @@ Please review and approve this registration in the admin panel.`;
               WHERE batch_id = ANY($1::int[]) AND status = 'cancelled' AND session_date BETWEEN $2 AND $3`,
             [ids, today, isoAddDays(today, days)])).rows.map(r => [`${r.batch_id}:${r.d}`, r.cancel_reason || ''])) : new Map();
         const out = [];
+        const holidays = await holidaysIn(today, isoAddDays(today, days));
         for (let i = 0; i <= days; i++) {
             const date = isoAddDays(today, i);
             const wd = isoWeekday(date);
+            if (holidays.has(date)) continue; // school holiday: no class
             for (const b of batches) for (const sl of batchSlots(b).filter(x => x.day === wd)) {
                 const start = hhmm(sl.start_time), end = hhmm(sl.end_time);
                 if (i === 0 && (end || start) && (end || start) <= time) continue; // already over
@@ -8361,12 +8749,14 @@ Please review and approve this registration in the admin panel.`;
             // Expected classes: every weekday slot of each batch inside the period
             // (plus make-up days), each matched with its session if one exists.
             const classes = [];
+            const overviewHolidays = await holidaysIn(from, to);
             for (const b of batches) {
                 const slotDays = new Set(batchSlots(b).map(sl => String(sl.day || '').slice(0, 3).toLowerCase()));
                 for (let i = 0; i < spanDays; i++) {
                     const d = isoAddDays(from, i);
                     const wd = isoWeekday(d).slice(0, 3).toLowerCase();
                     const sess = sessByKey.get(`${b.id}:${d}`);
+                    if (overviewHolidays.has(d) && !(sess && sess.status === 'makeup')) continue;
                     if (!slotDays.has(wd) && !(sess && sess.status === 'makeup')) continue;
                     const slot = batchSlots(b).find(sl => String(sl.day || '').slice(0, 3).toLowerCase() === wd);
                     const end = hhmm(slot?.end_time) || hhmm(slot?.start_time);
@@ -8520,6 +8910,21 @@ Please review and approve this registration in the admin panel.`;
             for (const sid of studentIds.map(Number)) {
                 const batches = await batchRowsWhere(`$1 = ANY(COALESCE(b.student_ids, ARRAY[]::int[]))`, [sid]);
                 const week = await upcomingClasses(batches, 7);
+                // This child's own make-ups in another batch, in the week ahead.
+                for (const m of (await pool.query(
+                    `SELECT m.batch_id, to_char(m.makeup_date, 'YYYY-MM-DD') AS d, to_char(m.missed_date, 'YYYY-MM-DD') AS for_date
+                       FROM student_makeups m WHERE m.student_id = $1 AND m.status = 'scheduled' AND m.makeup_date BETWEEN $2 AND $3`,
+                    [sid, today, isoAddDays(today, 7)])).rows) {
+                    const b = (await batchRowsWhere('b.id = $1', [m.batch_id]))[0];
+                    const sl = b ? slotOnDay(b, m.d) : null;
+                    if (!b || !sl) continue;
+                    if (m.d === today && hhmm(sl.end_time || sl.start_time) && hhmm(sl.end_time || sl.start_time) <= time) continue;
+                    week.push({ date: m.d, day: isoWeekday(m.d), start_time: hhmm(sl.start_time), end_time: hhmm(sl.end_time), batch_id: Number(b.id),
+                        batch_name: b.batch_name, course_name: b.course_name || null, teacher_name: b.teacher_name || null, mode: b.mode || null,
+                        studio: b.studio || null, location_name: b.location_name || null, cancelled: false, is_makeup: true, makeup_for: m.for_date,
+                        when: m.d === today ? 'today' : m.d === isoAddDays(today, 1) ? 'tomorrow' : isoWeekday(m.d) });
+                }
+                week.sort((a, c) => a.date.localeCompare(c.date) || String(a.start_time).localeCompare(String(c.start_time)));
                 const att = (await pool.query(
                     `SELECT to_char(s.session_date, 'YYYY-MM-DD') AS date, a.status, b.batch_name
                        FROM attendance a JOIN class_sessions s ON s.id = a.session_id JOIN batches b ON b.id = s.batch_id
@@ -8563,8 +8968,11 @@ Please review and approve this registration in the admin panel.`;
             const materials = await forThisFamily(req, (await pool.query(
                 `SELECT id, recipient_ids, course FROM book_materials WHERE created_at >= NOW() - INTERVAL '30 days'`)).rows, { courseKey: 'course' });
             const strip = (r) => { const { recipient_ids, ...rest } = r; return rest; };
+            const holidays = (await pool.query(
+                `SELECT to_char(holiday_date, 'YYYY-MM-DD') AS date, name, note FROM holidays
+                  WHERE holiday_date BETWEEN $1 AND $2 ORDER BY holiday_date`, [today, in60])).rows;
             res.json({ today, now: time, students, exams: exams.map(strip), events: events.map(strip), notices: notices.map(strip),
-                new_materials: materials.length });
+                new_materials: materials.length, holidays });
         } catch (error) {
             console.error('Error building home summary:', error);
             res.status(500).json({ message: 'Server error loading your home page.' });
@@ -8596,7 +9004,8 @@ Please review and approve this registration in the admin panel.`;
             const countIn = (b) => (Array.isArray(b.student_ids) ? b.student_ids : []).filter(x => byId.has(Number(x))).length;
 
             const todayClasses = [];
-            for (const b of batches) for (const sl of batchSlots(b).filter(x => x.day === isoWeekday(today))) {
+            const teacherHolidays = await holidaysIn(isoAddDays(today, -7), today);
+            for (const b of (teacherHolidays.has(today) ? [] : batches)) for (const sl of batchSlots(b).filter(x => x.day === isoWeekday(today))) {
                 const start = hhmm(sl.start_time), end = hhmm(sl.end_time), sx = sessOf(b.id, today);
                 todayClasses.push({ batch_id: Number(b.id), batch_name: b.batch_name, course_name: b.course_name, start_time: start, end_time: end,
                     students: countIn(b), studio: b.studio, location_name: b.location_name, mode: b.mode,
@@ -8623,6 +9032,7 @@ Please review and approve this registration in the admin panel.`;
             const unmarked = [];
             for (let i = 7; i >= 1; i--) {
                 const d = isoAddDays(today, -i);
+                if (teacherHolidays.has(d)) continue;
                 for (const b of batches) {
                     if (!countIn(b)) continue;
                     if (b.created_at && new Date(b.created_at).toISOString().slice(0, 10) > d) continue;
@@ -8857,9 +9267,11 @@ Please review and approve this registration in the admin panel.`;
                 `SELECT batch_id, to_char(session_date, 'YYYY-MM-DD') AS date, status, marked_at
                    FROM class_sessions WHERE session_date BETWEEN $1 AND $2`, [since, today])).rows;
             const handled = new Set(sessRows.filter(r => r.marked_at || r.status === 'cancelled').map(r => `${r.batch_id}:${r.date}`));
+            const insightHolidays = await holidaysIn(since, today);
             const unmarked = [];
             for (let i = 7; i >= 0; i--) {
                 const date = addDays(today, -i);
+                if (insightHolidays.has(date)) continue;
                 const wd = dayName(date);
                 for (const b of fullBatches) {
                     if (!countIn(b)) continue;
