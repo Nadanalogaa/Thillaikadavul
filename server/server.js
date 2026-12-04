@@ -8736,7 +8736,8 @@ Please review and approve this registration in the admin panel.`;
                 const paid = i.status === 'paid';
                 const thisMonth = i.billing_period === period;
                 if (thisMonth) { fees.billed += amt; if (paid) fees.collected += amt; }
-                if (paid) continue;
+                // Paid, or waived (on leave: nothing to collect).
+                if (paid || i.status === 'waived') continue;
                 if (i.verifying) { fees.verifying += amt; fees.verifying_bills++; }
                 if (thisMonth) fees.due += amt; else { fees.older_due += amt; fees.older_bills++; }
                 const overdue = !!(i.due_date && i.due_date < today);
