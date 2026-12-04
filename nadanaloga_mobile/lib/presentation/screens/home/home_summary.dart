@@ -1,4 +1,5 @@
 import '../../../core/network/api_client.dart';
+import '../../../data/models/holiday_model.dart';
 import '../../../data/models/makeup_model.dart';
 
 // Parsed GET /api/home/summary (family) and GET /api/teacher/summary (teacher).
@@ -433,12 +434,16 @@ class FamilySummary {
   final List<SummaryNotice> notices;
   final int newMaterials;
 
+  /// School holidays in the next 60 days (absent on older servers).
+  final List<Holiday> holidays;
+
   const FamilySummary({
     this.children = const [],
     this.exams = const [],
     this.events = const [],
     this.notices = const [],
     this.newMaterials = 0,
+    this.holidays = const [],
   });
 
   factory FamilySummary.fromJson(Map<String, dynamic> m) => FamilySummary(
@@ -455,6 +460,7 @@ class FamilySummary {
             ),
         ],
         newMaterials: _int(m['new_materials']),
+        holidays: Holiday.listFrom(m['holidays']),
       );
 
   ChildSummary? child(int id) {

@@ -689,14 +689,30 @@ class QuickAction {
 
 class QuickActionsRow extends StatelessWidget {
   final List<QuickAction> actions;
-  const QuickActionsRow({super.key, required this.actions});
+
+  /// More than this many actions wrap onto further rows.
+  final int perRow;
+  const QuickActionsRow({super.key, required this.actions, this.perRow = 4});
 
   @override
   Widget build(BuildContext context) {
+    if (actions.length <= perRow + 1) return _row(actions, actions.length);
+    return Column(
+      children: [
+        for (var i = 0; i < actions.length; i += perRow)
+          Padding(
+            padding: EdgeInsets.only(top: i == 0 ? 0 : 6),
+            child: _row(actions.skip(i).take(perRow).toList(), perRow),
+          ),
+      ],
+    );
+  }
+
+  Widget _row(List<QuickAction> slice, int slots) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final a in actions)
+        for (final a in slice)
           Expanded(
             child: InkWell(
               onTap: a.onTap,
@@ -715,17 +731,30 @@ class QuickActionsRow extends StatelessWidget {
                       child: Icon(a.icon, color: a.color),
                     ),
                     const SizedBox(height: 6),
-                    Text(a.label,
-                        textAlign: TextAlign.center,
-                        style: AppTextStyles.caption
-                            .copyWith(color: AppColors.textPrimary),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis),
+                    // One long word ("Compensation") shrinks to fit rather
+                    // than breaking mid-word.
+                    if (!a.label.contains(' '))
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(a.label,
+                            maxLines: 1,
+                            style: AppTextStyles.caption
+                                .copyWith(color: AppColors.textPrimary)),
+                      )
+                    else
+                      Text(a.label,
+                          textAlign: TextAlign.center,
+                          style: AppTextStyles.caption
+                              .copyWith(color: AppColors.textPrimary),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis),
                   ],
                 ),
               ),
             ),
           ),
+        for (var k = slice.length; k < slots; k++)
+          const Expanded(child: SizedBox.shrink()),
       ],
     );
   }

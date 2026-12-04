@@ -4,6 +4,8 @@ import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/date_display.dart';
+import '../../../data/models/makeup_model.dart' show makeupDayLabel;
+import '../../../data/models/student_makeup_model.dart';
 import '../../../di/injection_container.dart';
 import 'makeups_screen.dart';
 
@@ -73,6 +75,12 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
               name: '${s['name'] ?? 'Student'}',
               status: '${s['status'] ?? 'present'}',
               onLeave: s['on_leave'] == true,
+              // A student from another batch joining as a make-up (guest).
+              makeup: s['makeup'] == true,
+              // "Batch X · 2026-12-01" -> "Batch X · Tue, 1 Dec".
+              makeupFor: '${s['makeup_for'] ?? ''}'.trim().replaceAllMapped(
+                  RegExp(r'\d{4}-\d{2}-\d{2}'),
+                  (m) => makeupDayLabel(m[0])),
             )));
       _noteController.text = '${data['class_note'] ?? ''}';
       setState(() {
@@ -248,10 +256,10 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
             if (_sessionStatus == 'held' ||
                 (_sessionStatus == 'makeup' && _markedBefore)) ...[
               const SizedBox(height: 4),
-              Text('Already marked — saving again updates it.', style: AppTextStyles.caption),
+              const Text('Already marked — saving again updates it.', style: AppTextStyles.caption),
             ] else if (_sessionStatus == 'makeup') ...[
               const SizedBox(height: 4),
-              Text('Make-up class. Saving attendance marks the make-up as done.',
+              const Text('Make-up class. Saving attendance marks the make-up as done.',
                   style: AppTextStyles.caption),
             ],
           ],
@@ -267,10 +275,10 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
+              const Row(
                 children: [
-                  const Icon(Icons.menu_book_outlined, size: 18, color: AppColors.primary),
-                  const SizedBox(width: 6),
+                  Icon(Icons.menu_book_outlined, size: 18, color: AppColors.primary),
+                  SizedBox(width: 6),
                   Text("Today's class", style: AppTextStyles.labelLarge),
                 ],
               ),
@@ -289,7 +297,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
                 ),
               ),
               const SizedBox(height: 4),
-              Text('Parents see this in the app.', style: AppTextStyles.caption),
+              const Text('Parents see this in the app.', style: AppTextStyles.caption),
             ],
           ),
         ),
@@ -309,9 +317,15 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
         child: Row(
           children: [
             CircleAvatar(
-              backgroundColor: color.withValues(alpha: 0.15),
-              child: Text(row.name.isNotEmpty ? row.name[0].toUpperCase() : '?',
-                  style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+              backgroundColor: row.makeup
+                  ? studentMakeupColor.withValues(alpha: 0.15)
+                  : color.withValues(alpha: 0.15),
+              child: row.makeup
+                  ? const Icon(studentMakeupIcon,
+                      color: studentMakeupColor, size: 20)
+                  : Text(row.name.isNotEmpty ? row.name[0].toUpperCase() : '?',
+                      style:
+                          TextStyle(color: color, fontWeight: FontWeight.bold)),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -319,6 +333,38 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(row.name, style: AppTextStyles.bodyMedium),
+                  if (row.makeup) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: studentMakeupColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(studentMakeupIcon,
+                                size: 12, color: studentMakeupColor),
+                            SizedBox(width: 3),
+                            Text('Make-up',
+                                style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: studentMakeupColor)),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (row.makeupFor.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text('for ${row.makeupFor}',
+                            style: AppTextStyles.caption.copyWith(fontSize: 11)),
+                      ),
+                  ],
                   if (row.onLeave)
                     Padding(
                       padding: const EdgeInsets.only(top: 3),
@@ -373,11 +419,18 @@ class _Row {
 
   /// Approved leave covers this day: the server starts them as 'excused'.
   final bool onLeave;
+
+  /// A guest from another batch attending as a make-up; [makeupFor] says
+  /// which missed class ("Batch X · 2026-12-01"), empty when not known.
+  final bool makeup;
+  final String makeupFor;
   _Row(
       {required this.id,
       required this.name,
       required this.status,
-      this.onLeave = false});
+      this.onLeave = false,
+      this.makeup = false,
+      this.makeupFor = ''});
 }
 
 class _Centered extends StatelessWidget {

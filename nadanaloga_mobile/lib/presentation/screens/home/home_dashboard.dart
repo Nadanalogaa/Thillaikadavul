@@ -19,6 +19,7 @@ import '../../bloc/auth/auth_state.dart';
 import '../admin/insights/dashboard_widgets.dart';
 import '../attendance/attendance_today_screen.dart';
 import '../attendance/student_attendance_screen.dart';
+import '../holidays/holidays_screen.dart';
 import '../leave/leave_screen.dart';
 import '../student/book_materials_list_screen.dart';
 import '../student/events_list_screen.dart';
@@ -851,6 +852,13 @@ class _HomeDashboardState extends State<HomeDashboard> {
     if (fam == null) return _comingUpSection(d);
     final firstStudentId = d.students.isEmpty ? null : d.students.first.id;
     final rows = <Widget>[
+      for (final h in fam.holidays.take(3))
+        InfoRow(
+          leading: const IconBubble(holidayIcon, holidayColor, size: 42),
+          title: h.name.isEmpty ? 'Holiday' : h.name,
+          subtitle: 'Holiday · ${h.day == null ? h.date : weekdayDay(h.day!)}',
+          onTap: () => _push(const HolidaysScreen()),
+        ),
       for (final x in fam.exams.take(3))
         InfoRow(
           leading: x.date == null
@@ -904,7 +912,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
       if (rows.isEmpty)
         const CalmLine(
           icon: Icons.celebration_outlined,
-          text: 'Nothing new. Exams, events and notices will show here.',
+          text: 'Nothing new. Holidays, exams, events and notices will show here.',
         )
       else
         RowsPanel(rows: rows),
@@ -934,6 +942,8 @@ class _HomeDashboardState extends State<HomeDashboard> {
           () => _push(const EventsListScreen())),
       HomeAction(Icons.campaign_rounded, 'Notices', AppColors.info,
           () => _push(const NoticesListScreen())),
+      HomeAction(holidayIcon, 'Holidays', holidayColor,
+          () => _push(const HolidaysScreen())),
       HomeAction(Icons.badge_rounded, 'Profiles', AppColors.studentAccent,
           () => _push(const StudentsProfileScreen())),
     ];

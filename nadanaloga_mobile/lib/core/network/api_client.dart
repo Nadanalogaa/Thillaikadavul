@@ -767,9 +767,10 @@ class ApiClient {
   // --- Attendance API ---
 
   /// The signed-in teacher's classes on a date, and whether they are marked.
-  Future<Response> getMyClasses(String date) {
+  /// An admin passes [all] to see every batch's classes.
+  Future<Response> getMyClasses(String date, {bool all = false}) {
     return _dio.get(ApiEndpoints.attendanceMyClasses,
-        queryParameters: {'date': date},
+        queryParameters: {'date': date, if (all) 'all': 'true'},
         options: Options(validateStatus: (_) => true));
   }
 
@@ -835,6 +836,101 @@ class ApiClient {
   Future<Response> reinstateClass(int sessionId) {
     return _dio.post(ApiEndpoints.attendanceReinstate,
         data: {'session_id': sessionId},
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// Admin: every class on [date] with counts and names; [mode] 'online' or
+  /// 'offline' narrows it.
+  Future<Response> getAttendanceDay(String date, {String? mode}) {
+    return _dio.get(ApiEndpoints.attendanceDay,
+        queryParameters: {'date': date, if (mode != null) 'mode': mode},
+        options: Options(validateStatus: (_) => true));
+  }
+
+  // --- Student make-ups (admin) ---
+
+  /// Arranged make-ups for single students; [all] includes past ones.
+  Future<Response> getStudentMakeups({bool all = false}) {
+    return _dio.get(ApiEndpoints.studentMakeups,
+        queryParameters: {'state': all ? 'all' : 'open'},
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// Recent absences that have no make-up yet.
+  Future<Response> getStudentMakeupAbsences({int days = 30}) {
+    return _dio.get(ApiEndpoints.studentMakeupAbsences,
+        queryParameters: {'days': days},
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// Classes a student could join as a make-up (same course first).
+  Future<Response> getStudentMakeupOptions(int studentId,
+      {int? courseId, int days = 14}) {
+    return _dio.get(ApiEndpoints.studentMakeupOptions,
+        queryParameters: {
+          'student_id': studentId,
+          if (courseId != null) 'course_id': courseId,
+          'days': days,
+        },
+        options: Options(validateStatus: (_) => true));
+  }
+
+  Future<Response> createStudentMakeup({
+    required int studentId,
+    required int batchId,
+    required String date,
+    int? missedSessionId,
+    String? missedDate,
+    String? note,
+  }) {
+    return _dio.post(ApiEndpoints.studentMakeups,
+        data: {
+          'student_id': studentId,
+          'batch_id': batchId,
+          'date': date,
+          if (missedSessionId != null) 'missed_session_id': missedSessionId,
+          if (missedDate != null && missedDate.isNotEmpty) 'missed_date': missedDate,
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+        options: Options(validateStatus: (_) => true));
+  }
+
+  Future<Response> cancelStudentMakeup(int id) {
+    return _dio.delete(ApiEndpoints.studentMakeup(id),
+        options: Options(validateStatus: (_) => true));
+  }
+
+  // --- Holidays ---
+
+  /// Upcoming holidays; an admin passes [all] for every one.
+  Future<Response> getHolidays({bool all = false}) {
+    return _dio.get(ApiEndpoints.holidays,
+        queryParameters: all ? {'all': '1'} : null,
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// Add ([id] null) or change a holiday. [notify] tells families.
+  Future<Response> saveHoliday({
+    int? id,
+    required String date,
+    required String name,
+    String? note,
+    bool notify = true,
+  }) {
+    final data = {
+      'date': date,
+      'name': name,
+      'note': (note ?? '').trim(),
+      'notify': notify,
+    };
+    final opts = Options(validateStatus: (_) => true);
+    return id == null
+        ? _dio.post(ApiEndpoints.holidays, data: data, options: opts)
+        : _dio.put(ApiEndpoints.holiday(id), data: data, options: opts);
+  }
+
+  Future<Response> deleteHoliday(int id) {
+    return _dio.delete(ApiEndpoints.holiday(id),
         options: Options(validateStatus: (_) => true));
   }
 

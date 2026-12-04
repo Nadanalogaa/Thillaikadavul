@@ -25,6 +25,7 @@ import 'book_materials_list_screen.dart';
 import 'grade_exams_list_screen.dart';
 import 'student_change_password_screen.dart';
 import '../attendance/student_attendance_screen.dart';
+import '../holidays/holidays_screen.dart';
 import '../leave/leave_screen.dart';
 
 /// Home for a household login (students, parents, and a teacher who also has
@@ -344,6 +345,14 @@ class _StudentMoreMenuScreen extends StatelessWidget {
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute(
               builder: (_) => const LeaveScreen(mode: LeaveMode.family)),
+        ),
+      ),
+      _MenuItem(
+        icon: Icons.beach_access_outlined,
+        title: 'Holidays',
+        subtitle: 'Days the academy is closed',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => const HolidaysScreen()),
         ),
       ),
       _MenuItem(

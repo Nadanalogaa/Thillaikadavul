@@ -131,6 +131,16 @@ class ApiEndpoints {
       '$apiPrefix/makeups/$cancelledSessionId/close';
   static String attendanceForStudent(int studentId) =>
       '$apiPrefix/attendance/student/$studentId';
+  // Every class on one day with who came (admin).
+  static const String attendanceDay = '$apiPrefix/attendance/day';
+  // Student make-ups: one absent student joins another batch's class.
+  static const String studentMakeups = '$apiPrefix/student-makeups';
+  static const String studentMakeupAbsences = '$apiPrefix/student-makeups/absences';
+  static const String studentMakeupOptions = '$apiPrefix/student-makeups/options';
+  static String studentMakeup(int id) => '$apiPrefix/student-makeups/$id';
+  // School-wide holidays (no classes).
+  static const String holidays = '$apiPrefix/holidays';
+  static String holiday(int id) => '$apiPrefix/holidays/$id';
 
   // Leave requests: a family asks for a child, a teacher for herself; the
   // admin or the student's batch teacher approves or declines.

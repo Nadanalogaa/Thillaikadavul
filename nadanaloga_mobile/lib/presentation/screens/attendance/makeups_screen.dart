@@ -27,7 +27,13 @@ const Color makeupDoneColor = Color(0xFF15803D);
 /// done once held: marking attendance for the make-up closes it, or "Mark as
 /// done" does. The server tells families, the teacher and admins each time.
 class MakeupsScreen extends StatefulWidget {
-  const MakeupsScreen({super.key});
+  /// Shown inside another screen (the Compensation tabs): no app bar.
+  final bool embedded;
+
+  /// Reloads the list whenever it notifies (e.g. after "Batch off now").
+  final Listenable? refresh;
+
+  const MakeupsScreen({super.key, this.embedded = false, this.refresh});
 
   @override
   State<MakeupsScreen> createState() => _MakeupsScreenState();
@@ -52,10 +58,18 @@ class _MakeupsScreenState extends State<MakeupsScreen> {
   @override
   void initState() {
     super.initState();
+    widget.refresh?.addListener(_load);
     _load();
   }
 
+  @override
+  void dispose() {
+    widget.refresh?.removeListener(_load);
+    super.dispose();
+  }
+
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -196,23 +210,17 @@ class _MakeupsScreenState extends State<MakeupsScreen> {
   @override
   Widget build(BuildContext context) {
     final rows = _rows;
-    return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('Make-up classes'),
-        bottom: _loading && rows != null
-            ? const PreferredSize(
-                preferredSize: Size.fromHeight(2),
-                child: LinearProgressIndicator(minHeight: 2),
-              )
-            : null,
-      ),
-      body: RefreshIndicator(
+    final body = RefreshIndicator(
         onRefresh: _load,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          padding: EdgeInsets.fromLTRB(16, 12, 16, widget.embedded ? 96 : 32),
           children: [
+            if (widget.embedded && _loading && rows != null)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
             Center(
               child: SegmentedButton<bool>(
                 segments: const [
@@ -246,7 +254,20 @@ class _MakeupsScreenState extends State<MakeupsScreen> {
             ],
           ],
         ),
+      );
+    if (widget.embedded) return body;
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: const Text('Make-up classes'),
+        bottom: _loading && rows != null
+            ? const PreferredSize(
+                preferredSize: Size.fromHeight(2),
+                child: LinearProgressIndicator(minHeight: 2),
+              )
+            : null,
       ),
+      body: body,
     );
   }
 

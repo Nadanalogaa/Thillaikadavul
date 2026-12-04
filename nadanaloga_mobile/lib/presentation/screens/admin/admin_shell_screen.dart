@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_text_styles.dart';
 import '../../../di/injection_container.dart';
+import '../attendance/attendance_day_screen.dart';
+import '../holidays/holidays_screen.dart';
 import '../../bloc/auth/auth_bloc.dart';
 import '../../bloc/auth/auth_state.dart';
 import '../../bloc/batch/batch_bloc.dart';
@@ -153,6 +155,20 @@ class _MoreMenuScreen extends StatelessWidget {
           subtitle: 'Profit & loss',
           onTap: () => context.push('/admin/accounts'),
         ),
+      _MenuItem(
+        icon: Icons.fact_check_outlined,
+        title: 'By day',
+        subtitle: 'Attendance',
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => const AttendanceDayScreen())),
+      ),
+      _MenuItem(
+        icon: Icons.beach_access_outlined,
+        title: 'Holidays',
+        subtitle: 'No classes',
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => const HolidaysScreen(manage: true))),
+      ),
       _MenuItem(
         icon: Icons.event,
         title: 'Events',

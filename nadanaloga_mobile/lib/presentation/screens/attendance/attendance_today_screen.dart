@@ -5,12 +5,15 @@ import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/date_display.dart';
 import '../../../di/injection_container.dart';
+import 'attendance_day_screen.dart';
 import 'makeups_screen.dart';
 import 'mark_attendance_screen.dart';
 
 /// A teacher's classes for a day, with whether each one is marked yet.
 class AttendanceTodayScreen extends StatefulWidget {
-  const AttendanceTodayScreen({super.key});
+  /// Admin: every batch's classes, not only the ones they teach.
+  final bool allClasses;
+  const AttendanceTodayScreen({super.key, this.allClasses = false});
 
   @override
   State<AttendanceTodayScreen> createState() => _AttendanceTodayScreenState();
@@ -34,7 +37,7 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final r = await sl<ApiClient>().getMyClasses(_dateIso);
+      final r = await sl<ApiClient>().getMyClasses(_dateIso, all: widget.allClasses);
       final code = r.statusCode ?? 0;
       if (code < 200 || code >= 300) {
         setState(() {
@@ -74,6 +77,13 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
       appBar: AppBar(
         title: const Text('Attendance'),
         actions: [
+          if (widget.allClasses)
+            IconButton(
+              tooltip: 'Attendance by day',
+              icon: const Icon(Icons.insights_outlined),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const AttendanceDayScreen())),
+            ),
           IconButton(
             tooltip: 'Make-up classes',
             icon: const Icon(Icons.event_repeat_outlined),
@@ -160,6 +170,8 @@ class _AttendanceTodayScreenState extends State<AttendanceTodayScreen> {
               [
                 if (timing.isNotEmpty) timing,
                 '${c['student_count'] ?? 0} students',
+                if ((int.tryParse('${c['makeup_guests'] ?? 0}') ?? 0) > 0)
+                  '+${c['makeup_guests']} make-up',
                 if (c['mode'] != null) '${c['mode']}',
               ].join(' · '),
               style: AppTextStyles.caption,

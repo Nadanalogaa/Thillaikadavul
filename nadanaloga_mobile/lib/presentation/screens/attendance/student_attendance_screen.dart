@@ -5,6 +5,7 @@ import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/date_display.dart';
 import '../../../data/models/makeup_model.dart';
+import '../../../data/models/student_makeup_model.dart';
 import '../../../di/injection_container.dart';
 import '../home/dashboard_parts.dart' show MakeupAttendanceLine, makeupAmber, makeupIndigo;
 
@@ -33,6 +34,10 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
   List<Map<String, dynamic>> _records = const [];
   /// Make-ups still to come (owed or scheduled) for this student's batches.
   List<MakeupRow> _makeups = const [];
+  /// This month's expected/attended counts (null on older servers).
+  Map<String, dynamic>? _month;
+  /// Make-ups arranged for this student in another batch.
+  List<StudentMakeup> _studentMakeups = const [];
 
   @override
   void initState() {
@@ -59,6 +64,13 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
         _summary = (data['summary'] as Map?)?.cast<String, dynamic>() ?? {};
         _records = ((data['records'] as List?) ?? []).cast<Map<String, dynamic>>();
         _makeups = MakeupRow.listFrom(data['makeups']);
+        _month = data['month'] is Map
+            ? Map<String, dynamic>.from(data['month'] as Map)
+            : null;
+        _studentMakeups = StudentMakeup.listFrom(data['student_makeups'])
+            .where((m) => m.isScheduled)
+            .toList()
+          ..sort((a, b) => (a.makeupDate ?? '').compareTo(b.makeupDate ?? ''));
         _loading = false;
       });
     } catch (_) {
@@ -79,12 +91,28 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
+                      if (_month != null) ...[
+                        _monthCard(_month!),
+                        const SizedBox(height: 12),
+                      ],
                       _summaryCard(),
+                      if (_studentMakeups.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        const Text('Make-up classes arranged',
+                            style: AppTextStyles.labelLarge),
+                        const SizedBox(height: 4),
+                        const Text(
+                          'For a missed class, joining another batch.',
+                          style: AppTextStyles.caption,
+                        ),
+                        const SizedBox(height: 8),
+                        for (final m in _studentMakeups) _studentMakeupTile(m),
+                      ],
                       if (_makeups.isNotEmpty) ...[
                         const SizedBox(height: 16),
-                        Text('Make-up classes', style: AppTextStyles.labelLarge),
+                        const Text('Make-up classes', style: AppTextStyles.labelLarge),
                         const SizedBox(height: 4),
-                        Text(
+                        const Text(
                           'For classes the academy cancelled. The academy fixes the date and you are told.',
                           style: AppTextStyles.caption,
                         ),
@@ -96,11 +124,11 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
                           ),
                       ],
                       const SizedBox(height: 16),
-                      Text('Last 3 months', style: AppTextStyles.labelLarge),
+                      const Text('Last 3 months', style: AppTextStyles.labelLarge),
                       const SizedBox(height: 8),
                       if (_records.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 24),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 24),
                           child: Text('No classes recorded yet.',
                               textAlign: TextAlign.center, style: AppTextStyles.caption),
                         )
@@ -171,6 +199,112 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
     );
   }
 
+  static int _n(dynamic v) =>
+      v is num ? v.toInt() : int.tryParse('${v ?? ''}') ?? 0;
+
+  Widget _monthCard(Map<String, dynamic> m) {
+    final expected = _n(m['expected']);
+    final attended = _n(m['attended']);
+    final absent = _n(m['absent']);
+    final makeups = _n(m['makeups_attended']);
+    final remaining = _n(m['remaining']);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.calendar_month_rounded,
+                    size: 18, color: AppColors.primary),
+                SizedBox(width: 6),
+                Text('This month', style: AppTextStyles.labelLarge),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              expected == 0
+                  ? 'No classes on the timetable this month.'
+                  : 'Attended $attended of $expected ${expected == 1 ? 'class' : 'classes'}',
+              style: AppTextStyles.bodyMedium
+                  .copyWith(fontWeight: FontWeight.w600),
+            ),
+            if (expected > 0) ...[
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: (attended / expected).clamp(0.0, 1.0),
+                  minHeight: 6,
+                  backgroundColor: AppColors.primary.withValues(alpha: 0.1),
+                  color: AppColors.success,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (makeups > 0)
+                  _chip('+$makeups make-up${makeups == 1 ? '' : 's'}',
+                      studentMakeupColor),
+                if (absent > 0) _chip('$absent absent', AppColors.error),
+                if (remaining > 0)
+                  _chip('$remaining remaining', AppColors.textSecondary),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _studentMakeupTile(StudentMakeup m) {
+    final a = makeupClock(m.startTime), b = makeupClock(m.endTime);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.only(top: 2),
+              child: Icon(studentMakeupIcon, color: studentMakeupColor),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${makeupDayLabel(m.makeupDate)}${a.isEmpty ? '' : ', $a${b.isEmpty ? '' : '–$b'}'}',
+                    style: AppTextStyles.bodyMedium
+                        .copyWith(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [m.batchName, if (m.courseName != null) m.courseName!]
+                        .join(' · '),
+                    style: AppTextStyles.caption,
+                  ),
+                  if (m.missedDate != null) ...[
+                    const SizedBox(height: 4),
+                    _chip('Make-up for ${makeupDayLabel(m.missedDate)}',
+                        studentMakeupColor),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _stat(String label, String value, Color color) => Expanded(
         child: Column(
           children: [
@@ -213,6 +347,24 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
       }
     }
     final forDate = '${r['makeup_for_date'] ?? ''}';
+    // A make-up this student attended in another batch (a guest record).
+    final isGuest = r['guest'] == true;
+    final guestFor = '${r['makeup_for_student'] ?? ''}'.trim();
+    // An absence with a make-up arranged for it.
+    final sm = r['student_makeup'] is Map ? r['student_makeup'] as Map : null;
+    String? smLine;
+    if (sm != null && sm['date'] != null) {
+      final st = '${sm['status'] ?? ''}';
+      final stLabel = switch (st) {
+        'attended' => 'attended',
+        'absent' => 'missed',
+        'scheduled' => 'scheduled',
+        _ => st,
+      };
+      smLine = 'Make-up: ${makeupDayLabel('${sm['date']}')}'
+          '${sm['batch_name'] != null ? ' · ${sm['batch_name']}' : ''}'
+          '${stLabel.isEmpty ? '' : ' ($stLabel)'}';
+    }
 
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
@@ -223,8 +375,13 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
           children: [
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: Icon(isMakeup ? Icons.event_repeat_rounded : icon,
-                  color: isMakeup ? makeupIndigo : color),
+              child: Icon(
+                  isGuest
+                      ? studentMakeupIcon
+                      : (isMakeup ? Icons.event_repeat_rounded : icon),
+                  color: isGuest
+                      ? studentMakeupColor
+                      : (isMakeup ? makeupIndigo : color)),
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -258,6 +415,19 @@ class _StudentAttendanceScreenState extends State<StudentAttendanceScreen> {
                           : 'Make-up class for ${makeupDayLabel(forDate)}',
                       makeupIndigo,
                     ),
+                  ],
+                  if (isGuest) ...[
+                    const SizedBox(height: 4),
+                    _chip(
+                      guestFor.isEmpty
+                          ? 'Make-up class'
+                          : 'Make-up for ${makeupDayLabel(guestFor)}',
+                      studentMakeupColor,
+                    ),
+                  ],
+                  if (smLine != null) ...[
+                    const SizedBox(height: 4),
+                    _chip(smLine, studentMakeupColor),
                   ],
                   if (makeupLine != null) ...[
                     const SizedBox(height: 4),

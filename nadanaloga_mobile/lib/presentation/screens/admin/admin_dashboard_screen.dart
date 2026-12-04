@@ -13,6 +13,8 @@ import '../../bloc/batch/batch_event.dart';
 import '../../bloc/dashboard/dashboard_bloc.dart';
 import '../../bloc/dashboard/dashboard_event.dart';
 import '../../bloc/dashboard/dashboard_state.dart';
+import '../attendance/attendance_today_screen.dart';
+import '../attendance/compensation_screen.dart';
 import '../attendance/makeups_screen.dart';
 import '../leave/leave_screen.dart';
 import 'fees/extra_bill_detail_screen.dart';
@@ -461,6 +463,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   Widget _quickActions() {
     return QuickActionsRow(actions: [
+      QuickAction(Icons.fact_check_outlined, 'Attendance', AppColors.teacherAccent,
+          () => _openPage(const AttendanceTodayScreen(allClasses: true))),
+      QuickAction(Icons.swap_horiz_rounded, 'Compensation',
+          const Color(0xFF7C3AED), () => _openPage(const CompensationScreen())),
       QuickAction(Icons.person_add_alt_1, 'Add student', AppColors.studentAccent,
           () async {
         await context.push('/admin/users/add');
