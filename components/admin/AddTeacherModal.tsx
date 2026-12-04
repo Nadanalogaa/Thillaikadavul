@@ -130,7 +130,7 @@ const AddTeacherModal: React.FC<AddTeacherModalProps> = ({ isOpen, onClose, onSa
                                 {Object.values(Sex).map(s => <option key={s} value={s}>{s}</option>)}
                             </select>
                         </Field>
-                        <Field label="Password" hint="Leave empty for the default 'password123'." span={3}>
+                        <Field label="Password" hint="Leave empty for the default 'nadanaloga123' (they are asked to change it at first sign-in)." span={3}>
                             <input type="password" name="password" value={formData.password || ''} onChange={handleChange} className={inputClass} placeholder="Optional" />
                         </Field>
                         <Field label="Status" span={3}>

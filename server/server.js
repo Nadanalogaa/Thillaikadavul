@@ -2650,7 +2650,7 @@ async function startServer() {
                     const hashedPassword = await bcrypt.hash(password, 10);
                     if (normalizedEmail === 'admin@nadanaloga.com') userData.role = 'Admin';
                     const result = await pool.query(
-                        `UPDATE users SET name=$1, password=$2, role=$3, class_preference=$4, photo_url=$5, dob=$6, sex=$7, contact_number=$8, address=$9, date_of_joining=$10, courses=$11, father_name=$12, standard=$13, school_name=$14, grade=$15, notes=$16, course_expertise=$17, educational_qualifications=$18, employment_type=$19, is_deleted=false, deleted_at=NULL, preferred_location_id=$20, parent_id=$21, display_name=$22, is_primary=$23 WHERE id=$24 RETURNING *`,
+                        `UPDATE users SET name=$1, password=$2, role=$3, class_preference=$4, photo_url=$5, dob=$6, sex=$7, contact_number=$8, address=$9, date_of_joining=$10, courses=$11, father_name=$12, standard=$13, school_name=$14, grade=$15, notes=$16, course_expertise=$17, educational_qualifications=$18, employment_type=$19, is_deleted=false, preferred_location_id=$20, parent_id=$21, display_name=$22, is_primary=$23 WHERE id=$24 RETURNING *`,
                         [
                             userData.name, hashedPassword, userData.role || 'Student',
                             userData.class_preference || userData.classPreference,
@@ -3789,7 +3789,7 @@ Nadanaloga Academy Team`;
                     const hashedPassword = await bcrypt.hash(password, 10);
                     if (normalizedEmail === 'admin@nadanaloga.com') userData.role = 'Admin';
                     const result = await pool.query(
-                        `UPDATE users SET name=$1, password=$2, role=$3, class_preference=$4, photo_url=$5, dob=$6, sex=$7, contact_number=$8, address=$9, date_of_joining=$10, courses=$11, father_name=$12, standard=$13, school_name=$14, grade=$15, notes=$16, course_expertise=$17, educational_qualifications=$18, employment_type=$19, is_deleted=false, deleted_at=NULL WHERE id=$20 RETURNING id`,
+                        `UPDATE users SET name=$1, password=$2, role=$3, class_preference=$4, photo_url=$5, dob=$6, sex=$7, contact_number=$8, address=$9, date_of_joining=$10, courses=$11, father_name=$12, standard=$13, school_name=$14, grade=$15, notes=$16, course_expertise=$17, educational_qualifications=$18, employment_type=$19, is_deleted=false WHERE id=$20 RETURNING id`,
                         [
                             userData.name, hashedPassword, userData.role || 'Student',
                             userData.class_preference || userData.classPreference,

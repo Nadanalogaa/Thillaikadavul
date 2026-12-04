@@ -96,7 +96,10 @@ class _AddUserScreenState extends State<AddUserScreen> {
     final userData = <String, dynamic>{
       'name': _nameController.text.trim(),
       'email': _emailController.text.trim().toLowerCase(),
-      'password': _passwordController.text,
+      // Empty = the family/staff default; they change it at first sign-in.
+      'password': _passwordController.text.isEmpty
+          ? 'nadanaloga123'
+          : _passwordController.text,
       'role': _role,
       'class_preference': _classPreference,
       'contact_number': _contactController.text.trim().isEmpty
@@ -234,12 +237,15 @@ class _AddUserScreenState extends State<AddUserScreen> {
                       TextFormField(
                         controller: _passwordController,
                         decoration: const InputDecoration(
-                          labelText: 'Password *',
+                          labelText: 'Password (optional)',
                           prefixIcon: Icon(Icons.lock),
+                          helperText:
+                              "Leave empty for the default 'nadanaloga123'. They are asked to change it at first sign-in.",
+                          helperMaxLines: 2,
                         ),
                         obscureText: true,
                         validator: (v) {
-                          if (v == null || v.isEmpty) return 'Required';
+                          if (v == null || v.isEmpty) return null; // default
                           if (v.length < 6) return 'At least 6 characters';
                           return null;
                         },
