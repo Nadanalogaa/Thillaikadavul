@@ -316,6 +316,16 @@ const StudentListPage: React.FC = () => {
         } catch (e) { alert(e instanceof Error ? e.message : 'Could not approve.'); }
     };
 
+    const rejectStudent = async (user: User) => {
+        if (!window.confirm(`Reject ${user.name}'s sign-up? It is removed. Use this for duplicates or wrong entries.`)) return;
+        try {
+            const r = await fetch(`/api/users/${user.id}/reject`, { method: 'POST', credentials: 'include' });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(d.message || 'Could not reject.');
+            await fetchData();
+        } catch (e) { alert(e instanceof Error ? e.message : 'Could not reject.'); }
+    };
+
     const handleDeleteUser = async (userId: string) => {
         if (window.confirm('Are you sure you want to move this student to the trash?')) {
             try {
@@ -664,11 +674,19 @@ const StudentListPage: React.FC = () => {
                                                         : 'Never signed in'}
                                                 </span>
                                             </td>
-                                                <td className="px-3 py-2.5 align-top"><select value={user.status || 'Active'} onChange={(e) => handleStatusChange(user.id, e.target.value as UserStatus, user.name)}
+                                                <td className="px-3 py-2.5 align-top">{String(user.status || '').toLowerCase() === 'pending' ? (
+                                                    <div className="space-y-1">
+                                                        <span className="inline-block rounded-md bg-red-50 px-2 py-0.5 text-xs font-semibold text-red-700">Awaiting approval</span>
+                                                        <div className="flex gap-1">
+                                                            <button type="button" onClick={(e) => { e.stopPropagation(); approveStudent(user); }} className="rounded-md bg-emerald-600 px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-emerald-700">Approve</button>
+                                                            <button type="button" onClick={(e) => { e.stopPropagation(); rejectStudent(user); }} className="rounded-md border border-red-300 px-2 py-0.5 text-[11px] font-semibold text-red-700 hover:bg-red-50">Reject</button>
+                                                        </div>
+                                                    </div>
+                                                ) : <select value={user.status || 'Active'} onChange={(e) => handleStatusChange(user.id, e.target.value as UserStatus, user.name)}
                                                         onClick={(e) => e.stopPropagation()} aria-label="Status"
                                                         className={`form-select w-[6.5rem] rounded-lg py-1 pl-2 pr-7 text-xs ${String(user.status || 'Active').toLowerCase() === 'active' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-gray-300 text-gray-600'}`}>
                                                         {Object.values(UserStatus).map(status => <option key={status} value={status}>{status}</option>)}
-                                                    </select></td>
+                                                    </select>}</td>
                                                 <td className="px-3 py-2.5 text-right align-top whitespace-nowrap">
                                                     <button onClick={() => handleEditUser(user)} title="Edit" aria-label={`Edit ${user.name}`} className="rounded-md p-1.5 text-brand-primary hover:bg-indigo-50"><Pencil className="h-4 w-4" /></button>
                                                     {canDelete && <button onClick={() => handleDeleteUser(user.id)} title="Delete" aria-label={`Delete ${user.name}`} className="rounded-md p-1.5 text-red-600 hover:bg-red-50"><Trash2 className="h-4 w-4" /></button>}

@@ -2769,6 +2769,13 @@ async function startServer() {
                 // students can all share one email.
                 try {
                     const linked = await createLinkedFamilyProfile(existingUser.id, { ...userData });
+                    const linkedVia = isAdminUser(req) || req.session?.user?.is_super_admin === true ? 'admin' : (clientOf(req) === 'website' ? 'website' : 'app');
+                    await pool.query('UPDATE users SET registered_via = $1, registered_by = $2 WHERE id = $3', [linkedVia, linkedVia === 'admin' ? req.session.user.id : null, linked.id]);
+                    if (linkedVia !== 'admin' && String(linked.role || '').toLowerCase() === 'student') {
+                        await pool.query(`UPDATE users SET status = 'pending' WHERE id = $1`, [linked.id]);
+                        linked.status = 'pending';
+                        await announceSignup(linked, linkedVia);
+                    }
                     await assignCourseGradesForStudent(linked.id, userData.course_grades || userData.courseGrades);
                     const linkedMother = String(userData.mother_name || userData.motherName || '').trim();
                     if (linkedMother) await pool.query('UPDATE users SET mother_name = $1 WHERE id = $2', [linkedMother.slice(0, 255), linked.id]);
@@ -2836,7 +2843,7 @@ async function startServer() {
             if (via !== 'admin' && String(newUser.role || '').toLowerCase() !== 'teacher') {
                 await pool.query(`UPDATE users SET status = 'pending' WHERE id = $1`, [newUser.id]);
                 newUser.status = 'pending';
-                for (const a of await getActiveAdmins()) createNotificationForUser(a.id, 'New sign-up to review', `${newUser.name} (${newUser.contact_number || 'no phone'}) registered from the ${via}. Approve or remove it under Students → Awaiting approval.`, 'Info', 'admin');
+                await announceSignup(newUser, via);
             }
 
             // Set super admin for primary admin email
@@ -4487,6 +4494,76 @@ Please review and approve this registration in the admin panel.`;
     // Restore user
     // Office approves a self-registered family: the student (and the parent
     // login made with them) become active and the family is told to sign in.
+    // Existing students who look like the same child as a new sign-up: same
+    // name, or same date of birth with the same first name (families sometimes
+    // register again with another phone number).
+    const possibleDuplicates = async (u) => {
+        const name = String(u.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+        if (!name) return [];
+        const first = name.replace(/^[a-z]{1,2}[.\s]+/i, '').split(' ')[0] || name;
+        return (await pool.query(
+            `SELECT id, user_id, COALESCE(display_name, name) AS name, contact_number AS phone, to_char(dob, 'YYYY-MM-DD') AS dob, status
+               FROM users WHERE id <> $1 AND is_deleted = false AND LOWER(TRIM(role)) = 'student'
+                AND (LOWER(REGEXP_REPLACE(TRIM(name), '\\s+', ' ', 'g')) = $2
+                     OR ($3::date IS NOT NULL AND dob = $3::date AND LOWER(name) LIKE '%' || $4 || '%'))
+              ORDER BY created_at LIMIT 5`, [u.id, name, u.dob || null, first])).rows;
+    };
+    // Tell the admins a family registered itself (and whether it looks like a repeat).
+    const announceSignup = async (u, via) => {
+        try {
+            const dups = await possibleDuplicates(u);
+            const hint = dups.length ? ` Possible duplicate of ${dups.map(d => `${d.name} (${d.user_id}, ${d.phone || 'no phone'})`).join(', ')}.` : '';
+            for (const a of await getActiveAdmins()) createNotificationForUser(a.id, 'New sign-up to review',
+                `${u.name} (${u.contact_number || 'no phone'}) registered from the ${via}.${hint} Approve or reject it under Sign-ups.`, 'Info', 'admin');
+        } catch (e) { console.error('[Signup] announce failed:', e.message); }
+    };
+
+    // Sign-ups waiting for approval, with any look-alike existing students.
+    app.get('/api/admin/signups', ensureAdmin, async (req, res) => {
+        try {
+            const rows = (await pool.query(
+                `SELECT u.id, u.user_id, COALESCE(u.display_name, u.name) AS name, u.contact_number AS phone, u.email,
+                        to_char(u.dob, 'YYYY-MM-DD') AS dob, u.father_name, u.mother_name, u.courses, u.class_preference,
+                        u.registered_via, u.created_at, u.parent_id, p.name AS parent_name
+                   FROM users u LEFT JOIN users p ON p.id = u.parent_id
+                  WHERE u.is_deleted = false AND LOWER(COALESCE(u.status, '')) = 'pending' AND LOWER(TRIM(u.role)) = 'student'
+                  ORDER BY u.created_at`)).rows;
+            for (const r of rows) {
+                r.courses = safeJsonArray(r.courses);
+                r.email = isPlaceholderEmail(r.email) ? null : r.email;
+                r.duplicates = await possibleDuplicates({ id: r.id, name: r.name, dob: r.dob });
+            }
+            res.json(rows);
+        } catch (error) {
+            console.error('Error listing sign-ups:', error);
+            res.status(500).json({ message: 'Server error listing sign-ups.' });
+        }
+    });
+
+    // Reject a sign-up (a duplicate, or not a real student): it is removed;
+    // a parent record made only for it goes too. Only while it is waiting.
+    app.post('/api/users/:id/reject', ensureAdmin, async (req, res) => {
+        try {
+            const u = (await pool.query(`SELECT * FROM users WHERE id = $1 AND is_deleted = false`, [req.params.id])).rows[0];
+            if (!u) return res.status(404).json({ message: 'Sign-up not found.' });
+            if (String(u.status || '').toLowerCase() !== 'pending') return res.status(409).json({ message: 'Only a sign-up awaiting approval can be rejected.' });
+            await pool.query(`UPDATE users SET is_deleted = true, updated_at = NOW() WHERE id = $1`, [u.id]);
+            let parentRemoved = false;
+            if (u.parent_id) {
+                const others = (await pool.query(`SELECT 1 FROM users WHERE parent_id = $1 AND is_deleted = false LIMIT 1`, [u.parent_id])).rows.length;
+                const parent = (await pool.query(`SELECT status, role FROM users WHERE id = $1 AND is_deleted = false`, [u.parent_id])).rows[0];
+                if (!others && parent && String(parent.status || '').toLowerCase() === 'pending') {
+                    await pool.query(`UPDATE users SET is_deleted = true, updated_at = NOW() WHERE id = $1`, [u.parent_id]);
+                    parentRemoved = true;
+                }
+            }
+            res.json({ ok: true, parent_removed: parentRemoved });
+        } catch (error) {
+            console.error('Error rejecting sign-up:', error);
+            res.status(500).json({ message: 'Server error rejecting the sign-up.' });
+        }
+    });
+
     app.post('/api/users/:id/approve', ensureAdmin, async (req, res) => {
         try {
             const u = (await pool.query('SELECT * FROM users WHERE id = $1 AND is_deleted = false', [req.params.id])).rows[0];

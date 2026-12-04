@@ -855,6 +855,7 @@ const statusLabel = (v: any): any => {
   if (t === 'inactive') return 'Inactive';
   if (t === 'on hold' || t === 'onhold' || t === 'on_hold') return 'On Hold';
   if (t === 'graduated') return 'Graduated';
+  if (t === 'pending') return 'Pending';
   return 'Active';
 };
 

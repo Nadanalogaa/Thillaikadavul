@@ -257,7 +257,7 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
                         tone={data.makeups?.owed ? 'warn' : 'neutral'} onClick={() => navigate('/admin/attendance?tab=makeups')} />
                     <Tile icon={UserPlus} label="Sign-ups to review" value={data.signups_pending || 0}
                         hint={data.signups_pending ? 'Self-registered, waiting for approval' : 'None waiting'} tone={data.signups_pending ? 'warn' : 'neutral'}
-                        onClick={() => navigate('/admin/students?added=pending')} />
+                        onClick={() => navigate('/admin/signups')} />
                     <Tile icon={Users} label="Using the app" value={data.app_usage ? `${data.app_usage.signed_in} / ${data.app_usage.students}` : '—'}
                         hint={data.app_usage ? `Android ${data.app_usage.android} · iPhone ${data.app_usage.iphone} · never ${data.app_usage.students - data.app_usage.signed_in}${data.app_usage.teachers != null ? ` · teachers ${data.app_usage.teachers_signed_in || 0}/${data.app_usage.teachers}` : ''}` : ''}
                         tone={data.app_usage && data.app_usage.students && data.app_usage.signed_in / data.app_usage.students < 0.5 ? 'warn' : 'neutral'}
