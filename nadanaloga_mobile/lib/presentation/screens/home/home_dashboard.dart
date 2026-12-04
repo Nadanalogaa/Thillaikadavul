@@ -8,6 +8,8 @@ import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/fee_format.dart';
+import '../../../core/utils/home_view_pref_io.dart'
+    if (dart.library.js_interop) '../../../core/utils/home_view_pref_web.dart';
 import '../../../data/models/leave_request_model.dart';
 import '../../../data/models/notice_model.dart';
 import '../../../di/injection_container.dart';
@@ -85,6 +87,8 @@ class _HomeDashboardState extends State<HomeDashboard> {
   /// household; each can fail on its own without hiding the fees.
   FamilySummary? _family;
   InstagramFeed? _reels;
+  // Home switcher: 'all', a child's id, or 'teach'. Remembered on the device.
+  String _view = 'all';
   bool _familyFailed = false;
   TeacherSummary? _teaching;
   bool _teachingFailed = false;
@@ -112,6 +116,68 @@ class _HomeDashboardState extends State<HomeDashboard> {
       _viewerRole = auth.user.role;
     }
     _load();
+    readHomeView().then((v) {
+      if (v != null && v.isNotEmpty && mounted) setState(() => _view = v);
+    });
+  }
+
+  void _setView(String v) {
+    if (v == _view) return;
+    setState(() => _view = v);
+    writeHomeView(v);
+  }
+
+  /// The switcher row: All · each child · Teaching. Only when there are at
+  /// least two to switch between (two children, or a teacher with a child).
+  Widget _switcher(HomeData d, String view) {
+    final options = <(String, String)>[
+      ('all', 'All'),
+      for (final m in d.students) ('${m.id}', childCallName(m.name)),
+      if (d.teacher != null) ('teach', 'Teaching'),
+    ];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 12,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final o in options)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: ChoiceChip(
+                  label: Text(o.$2),
+                  selected: view == o.$1,
+                  showCheckmark: false,
+                  onSelected: (_) => _setView(o.$1),
+                  selectedColor: widget.accent.withValues(alpha: 0.15),
+                  labelStyle: AppTextStyles.labelLarge.copyWith(
+                    fontWeight: view == o.$1 ? FontWeight.w700 : FontWeight.w500,
+                    color: view == o.$1 ? widget.accent : AppColors.textSecondary,
+                  ),
+                  side: BorderSide(
+                      color: view == o.$1 ? widget.accent : AppColors.divider),
+                  avatar: o.$1 == 'teach'
+                      ? Icon(Icons.school_rounded,
+                          size: 16,
+                          color: view == o.$1 ? widget.accent : AppColors.textSecondary)
+                      : null,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -310,36 +376,63 @@ class _HomeDashboardState extends State<HomeDashboard> {
   List<Widget> _sections(HomeData d) {
     final fam = _family;
     final teaching = _viewerTeaches(d) ? _teacherBuilder(d) : null;
+
+    // Which part of the household the switcher shows ('all' unless chosen).
+    final canSwitch = d.students.length + (d.teacher != null ? 1 : 0) >= 2;
+    var view = _view;
+    final validChild = d.students.any((m) => '${m.id}' == view);
+    if (!canSwitch || (view == 'teach' && d.teacher == null) ||
+        (view != 'all' && view != 'teach' && !validChild)) {
+      view = 'all';
+    }
+    final shown = view == 'all'
+        ? d.students
+        : view == 'teach'
+            ? const <HouseholdMember>[]
+            : d.students.where((m) => '${m.id}' == view).toList();
+    final shownIds = {for (final m in shown) m.id};
+    final showFamily = view != 'teach';
+    final showTeaching = d.teacher != null && (view == 'all' || view == 'teach');
+
     final birthdays = [
       for (final c in fam?.children ?? const <ChildSummary>[])
-        if (c.birthday != null && c.birthday!.inDays <= 7) c,
+        if (shownIds.contains(c.id) && c.birthday != null && c.birthday!.inDays <= 7) c,
     ]..sort((a, b) => a.birthday!.inDays.compareTo(b.birthday!.inDays));
 
     // Classes called off in the coming days (the family's, and the viewer's
     // own teaching), at the very top.
+    final familyWeek = !showFamily
+        ? const <SummaryClass>[]
+        : view == 'all'
+            ? (fam?.week ?? const <SummaryClass>[])
+            : (fam?.child(int.tryParse(view) ?? -1)?.week ?? const <SummaryClass>[]);
     final cancelled = <String, CancelledNotice>{};
-    for (final c in fam?.week ?? const <SummaryClass>[]) {
+    for (final c in familyWeek) {
       if (c.cancelled) {
         final n = CancelledNotice.of(c);
         cancelled.putIfAbsent(n.key, () => n);
       }
     }
-    if (_viewerTeaches(d) && _teaching != null) {
+    if (showTeaching && _viewerTeaches(d) && _teaching != null) {
       for (final n in TeacherHomeSections.cancelledNotices(_teaching!)) {
         cancelled.putIfAbsent(n.key, () => n);
       }
     }
 
     return [
+      if (canSwitch) ...[
+        _switcher(d, view),
+        const SizedBox(height: 12),
+      ],
       if (cancelled.isNotEmpty) ...[
         CancelledBand(notices: cancelled.values.toList()),
         const SizedBox(height: 12),
       ],
-      if (_reels != null && d.students.isNotEmpty) ...[
+      if (showFamily && _reels != null && d.students.isNotEmpty) ...[
         InstagramReelsStrip(feed: _reels!),
         const SizedBox(height: 12),
       ],
-      if (d.students.isNotEmpty) _feeCard(d),
+      if (showFamily && d.students.isNotEmpty) _feeCard(d),
       if (d.partial)
         Padding(
           padding: const EdgeInsets.only(top: 10),
@@ -362,17 +455,17 @@ class _HomeDashboardState extends State<HomeDashboard> {
         ),
       // A teacher who is also a parent: her teaching first, as its own section
       // (batches, students, today's classes to mark, make-ups), then the children.
-      if (d.teacher != null) ...[
+      if (showTeaching) ...[
         const HomeSection('Teaching'),
         _memberTile(d.teacher!, d),
-        if (teaching != null) ...teaching.build(compact: true),
+        if (teaching != null) ...teaching.build(compact: view == 'all'),
         if (teaching == null && _teachingFailed) ...[
           const SizedBox(height: 12),
           SectionError(text: "Couldn't load your teaching today.", onRetry: _load),
         ],
       ],
-      ..._childrenSection(d),
-      ..._weekSection(d),
+      if (showFamily) ..._childrenSection(d, shown),
+      if (showFamily) ..._weekSection(d, shown, familyWeek),
       ..._comingUp(d),
       const HomeSection('Shortcuts'),
       QuickGrid(actions: _familyActions(d)),
@@ -481,8 +574,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
     }
   }
 
-  List<Widget> _childrenSection(HomeData d) {
-    final students = d.students;
+  List<Widget> _childrenSection(HomeData d, List<HouseholdMember> students) {
     if (students.isEmpty) return const [];
     final title = students.length == 1 && !students.first.isChild
         ? 'My classes'
@@ -738,18 +830,18 @@ class _HomeDashboardState extends State<HomeDashboard> {
     );
   }
 
-  List<Widget> _weekSection(HomeData d) {
+  List<Widget> _weekSection(
+      HomeData d, List<HouseholdMember> students, List<SummaryClass> week) {
     final fam = _family;
-    if (fam == null || d.students.isEmpty) return const [];
-    final week = fam.week;
+    if (fam == null || students.isEmpty) return const [];
     if (week.isEmpty) return const [];
     return [
       HomeSection('This week',
-          action: 'Timetable', onAction: () => _openBatches(d, d.students)),
+          action: 'Timetable', onAction: () => _openBatches(d, students)),
       WeekStrip(
         classes: week,
-        showLearners: d.students.length > 1,
-        onTap: (_) => _openBatches(d, d.students),
+        showLearners: students.length > 1,
+        onTap: (_) => _openBatches(d, students),
       ),
     ];
   }
