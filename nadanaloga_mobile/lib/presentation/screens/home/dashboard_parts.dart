@@ -1004,9 +1004,104 @@ class BirthdayBanner extends StatelessWidget {
     this.onTap,
   });
 
+  Widget _birthdayCard(String first) {
+    return Material(
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Ink(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFFFF5F9E), Color(0xFFFF9A5A), Color(0xFFFFC857)],
+            ),
+          ),
+          child: Stack(
+            children: [
+              Positioned(
+                right: -10,
+                top: -14,
+                child: Icon(Icons.celebration_rounded,
+                    size: 110, color: Colors.white.withValues(alpha: 0.16)),
+              ),
+              Positioned(
+                left: -8,
+                bottom: -12,
+                child: Icon(Icons.auto_awesome_rounded,
+                    size: 64, color: Colors.white.withValues(alpha: 0.14)),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.28),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(Icons.cake_rounded,
+                              color: Colors.white, size: 30),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Happy Birthday, $first! 🎉',
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800,
+                                      height: 1.2)),
+                              if (turns != null && turns! > 0)
+                                Text('Turning $turns today',
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Wishing you a joyful year filled with music, dance and '
+                      'happiness. Keep shining on and off the stage! 🎶💃',
+                      style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.96),
+                          fontSize: 14,
+                          height: 1.4),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'With love from your teachers and everyone at Nadanaloga Fine Arts Academy',
+                      style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.85),
+                          fontSize: 12,
+                          fontStyle: FontStyle.italic),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final first = name.trim().split(RegExp(r'\s+')).first;
+    if (inDays == 0) return _birthdayCard(first);
     final title = inDays == 0
         ? 'Happy birthday, $first!'
         : inDays == 1

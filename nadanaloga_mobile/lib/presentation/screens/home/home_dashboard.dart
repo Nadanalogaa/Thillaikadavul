@@ -397,7 +397,7 @@ class _HomeDashboardState extends State<HomeDashboard> {
 
     final birthdays = [
       for (final c in fam?.children ?? const <ChildSummary>[])
-        if (shownIds.contains(c.id) && c.birthday != null && c.birthday!.inDays <= 7) c,
+        if (shownIds.contains(c.id) && c.birthday != null && c.birthday!.inDays == 0) c,
     ]..sort((a, b) => a.birthday!.inDays.compareTo(b.birthday!.inDays));
 
     // Classes called off in the coming days (the family's, and the viewer's
@@ -429,6 +429,18 @@ class _HomeDashboardState extends State<HomeDashboard> {
         CancelledBand(notices: cancelled.values.toList()),
         const SizedBox(height: 12),
       ],
+      // A child's birthday (on the day only): first thing the family sees.
+      for (final c in birthdays)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: BirthdayBanner(
+            name: c.name,
+            inDays: c.birthday!.inDays,
+            turns: c.birthday!.turns,
+            date: c.birthday!.date,
+            onTap: () => _openMember(d, c.id),
+          ),
+        ),
       if (showFamily && _reels != null && d.students.isNotEmpty) ...[
         InstagramReelsStrip(feed: _reels!),
         const SizedBox(height: 12),
@@ -441,17 +453,6 @@ class _HomeDashboardState extends State<HomeDashboard> {
             'Some details could not be loaded. Pull down to refresh.',
             style: AppTextStyles.caption.copyWith(color: AppColors.error),
             textAlign: TextAlign.center,
-          ),
-        ),
-      for (final c in birthdays)
-        Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: BirthdayBanner(
-            name: c.name,
-            inDays: c.birthday!.inDays,
-            turns: c.birthday!.turns,
-            date: c.birthday!.date,
-            onTap: () => _openMember(d, c.id),
           ),
         ),
       // A teacher who is also a parent: her teaching first, as its own section

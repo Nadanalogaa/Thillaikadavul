@@ -9155,7 +9155,8 @@ Please review and approve this registration in the admin panel.`;
                     week,
                     attendance: { month: rate(att.filter(r => r.date >= monthStart)), last_90_days: rate(att), recent: att.slice(0, 6) },
                     last_note: note,
-                    birthday: birthdayWithin(u.dob, today),
+                    // Families see a child's birthday on the day itself only.
+                    birthday: birthdayWithin(u.dob, today, 1),
                     // Cancelled classes still to be given back (owed, or scheduled with a date).
                     makeups: batches.length ? (await makeupRows('s.batch_id = ANY($1::int[]) AND s.closed_at IS NULL', [batches.map(b => Number(b.id))])) : [],
                 });
