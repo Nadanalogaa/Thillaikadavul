@@ -2697,6 +2697,12 @@ async function startServer() {
             if (String(userData.role || '').trim().toLowerCase() === 'admin' && req.session?.user?.is_super_admin !== true) {
                 return res.status(403).json({ message: 'Admin accounts are created by the super admin only.' });
             }
+            // A family registering a student itself must give the date of birth
+            // (older app versions had no field for it).
+            const selfRole = String(userData.role || 'Student').trim().toLowerCase();
+            if (!isAdminUser(req) && selfRole === 'student' && !/^\d{4}-\d{2}-\d{2}/.test(String(userData.dob || ''))) {
+                return res.status(400).json({ message: "Please enter the student's date of birth. If there is no date of birth box, update the Nadanaloga app, or register on nadanaloga.com/register." });
+            }
             // A family registering itself (app or website) with a phone number the
             // academy already has: that is an existing family, not a new one —
             // send them to sign in instead of making a duplicate student. The
