@@ -84,9 +84,7 @@ class _NadanalogaAppState extends State<NadanalogaApp> {
           behavior: SnackBarBehavior.floating,
           action: SnackBarAction(
             label: 'View',
-            onPressed: () {
-              // Navigate to notifications screen
-            },
+            onPressed: () => _openFromNotification(notification.title),
           ),
         ),
       );
@@ -95,8 +93,25 @@ class _NadanalogaAppState extends State<NadanalogaApp> {
 
   void _handleMessageOpenedApp(RemoteMessage message) {
     debugPrint('[FCM] App opened from notification: ${message.messageId}');
-    // The app was opened from a notification
-    // You can navigate to a specific screen based on the message data
+    // Give a cold start a moment to sign in and build its first screen.
+    Future.delayed(const Duration(milliseconds: 1200), () {
+      _openFromNotification(
+          message.notification?.title ?? message.data['title']?.toString());
+    });
+  }
+
+  /// A tapped notification opens the reader's notification list, which goes
+  /// straight on to the screen the notification is about.
+  void _openFromNotification(String? title) {
+    final s = _authBloc.state;
+    if (s is! AuthAuthenticated) return;
+    final r = s.user.role.trim().toLowerCase();
+    final base = r == 'admin'
+        ? '/admin/notifications'
+        : r == 'teacher'
+            ? '/teacher/notifications'
+            : '/student/notifications';
+    AppRouter.router?.push(base, extra: {'open': title ?? ''});
   }
 
   @override

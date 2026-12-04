@@ -9,9 +9,13 @@ import '../../../bloc/notification/notification_bloc.dart';
 import '../../../bloc/notification/notification_bloc_event.dart';
 import '../../../bloc/notification/notification_bloc_state.dart';
 import '../../../widgets/empty_state_widget.dart';
+import 'notification_targets.dart';
 
 class NotificationListScreen extends StatefulWidget {
-  const NotificationListScreen({super.key});
+  /// Opened from a tapped push notification: go straight to its screen.
+  final String? openTitle;
+
+  const NotificationListScreen({super.key, this.openTitle});
 
   @override
   State<NotificationListScreen> createState() =>
@@ -20,6 +24,7 @@ class NotificationListScreen extends StatefulWidget {
 
 class _NotificationListScreenState extends State<NotificationListScreen> {
   int? _userId;
+  String _role = '';
 
   @override
   void initState() {
@@ -27,6 +32,13 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
     final authState = context.read<AuthBloc>().state;
     if (authState is AuthAuthenticated) {
       _userId = authState.user.id;
+      _role = authState.user.role;
+      final open = widget.openTitle;
+      if (open != null && open.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) openNotificationTarget(context, open, _role);
+        });
+      }
       context.read<NotificationBloc>().add(LoadNotifications(_userId!));
     }
   }
@@ -197,6 +209,9 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
                                 .read<NotificationBloc>()
                                 .add(MarkNotificationRead(notification.id));
                           }
+                          // Open the screen the notification is about.
+                          openNotificationTarget(
+                              context, notification.title, _role);
                         },
                       ),
                     ),

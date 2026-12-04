@@ -309,6 +309,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       const DashSectionTitle('Needs attention'),
       AttentionGrid(items: [
         AttentionItem(
+          icon: Icons.how_to_reg_outlined,
+          title: 'Sign-ups to approve',
+          value: d.signupsPending,
+          context: d.signupsPending == 0
+              ? 'None waiting'
+              : 'Registered themselves',
+          alert: d.signupsPending > 0 ? AppColors.warning : null,
+          onTap: () => _openPage(const SignupsScreen()),
+        ),
+        AttentionItem(
           icon: Icons.edit_calendar_outlined,
           title: 'Not marked',
           value: d.unmarked.count,

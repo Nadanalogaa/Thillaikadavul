@@ -94,6 +94,15 @@ import '../../data/models/user_model.dart';
 class AppRouter {
   static GoRouter? _router;
 
+  /// The app's router (for opening a screen from a tapped push notification).
+  static GoRouter? get router => _router;
+
+  /// The notification title a push asked to open, passed as route extra.
+  static String? openTitleOf(GoRouterState state) {
+    final e = state.extra;
+    return e is Map ? e['open'] as String? : null;
+  }
+
   static GoRouter createRouter(AuthBloc authBloc) {
     _router ??= GoRouter(
       initialLocation: '/',
@@ -504,7 +513,7 @@ class AppRouter {
               path: 'notifications',
               builder: (context, state) => BlocProvider(
                 create: (_) => sl<NotificationBloc>(),
-                child: const NotificationListScreen(),
+                child: NotificationListScreen(openTitle: AppRouter.openTitleOf(state)),
               ),
               routes: [
                 GoRoute(
@@ -646,7 +655,7 @@ class AppRouter {
               path: 'notifications',
               builder: (context, state) => BlocProvider(
                 create: (_) => sl<NotificationBloc>(),
-                child: const NotificationListScreen(),
+                child: NotificationListScreen(openTitle: AppRouter.openTitleOf(state)),
               ),
             ),
           ],
@@ -668,7 +677,7 @@ class AppRouter {
               path: 'notifications',
               builder: (context, state) => BlocProvider(
                 create: (_) => sl<NotificationBloc>(),
-                child: const NotificationListScreen(),
+                child: NotificationListScreen(openTitle: AppRouter.openTitleOf(state)),
               ),
             ),
             GoRoute(
@@ -710,7 +719,7 @@ class AppRouter {
               path: 'notifications',
               builder: (context, state) => BlocProvider(
                 create: (_) => sl<NotificationBloc>(),
-                child: const NotificationListScreen(),
+                child: NotificationListScreen(openTitle: AppRouter.openTitleOf(state)),
               ),
             ),
           ],

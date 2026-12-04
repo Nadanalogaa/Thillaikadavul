@@ -517,7 +517,11 @@ class AdminInsights {
     required this.enrolments,
     required this.makeups,
     required this.leave,
+    this.signupsPending = 0,
   });
+
+  /// Families who registered themselves and wait for approval.
+  final int signupsPending;
 
   factory AdminInsights.fromJson(Map<String, dynamic> j) {
     Map<String, dynamic> m(String k) =>
@@ -537,6 +541,7 @@ class AdminInsights {
       enrolments: EnrolmentInsights(m('counts'), m('enrolments')),
       makeups: MakeupInsights(m('makeups')),
       leave: LeaveInsights(m('leave_requests')),
+      signupsPending: (j['signups_pending'] as num?)?.toInt() ?? 0,
     );
   }
 
