@@ -2033,7 +2033,8 @@ export interface AttendanceRoster {
   session_status: string;
   cancel_reason?: string | null;
   class_note?: string | null;
-  students: { id: string; name: string; status: string; remark?: string | null }[];
+  // makeup: a student from another batch catching up a missed class here.
+  students: { id: string; name: string; status: string; remark?: string | null; makeup?: boolean; makeup_id?: number | null; makeup_for?: string | null }[];
 }
 
 /** Classes on a date: the admin's own by default, every batch with all=true. */

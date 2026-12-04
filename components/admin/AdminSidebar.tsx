@@ -23,6 +23,8 @@ const AdminSidebar: React.FC<AdminSidebarProps> = ({ isOpen, onClose }) => {
         { name: 'Batches', path: '/admin/batches', icon: BatchesIcon },
         { name: 'Timetable', path: '/admin/timetable', icon: CalendarIcon },
         { name: 'Attendance', path: '/admin/attendance', icon: CalendarIcon },
+        { name: 'Compensation', path: '/admin/compensation', icon: CalendarIcon },
+        { name: 'Holidays', path: '/admin/holidays', icon: CalendarIcon },
         { name: 'Leave requests', path: '/admin/leave-requests', icon: CalendarIcon },
         { name: 'Courses', path: '/admin/courses', icon: BookIcon },
         { name: 'Locations', path: '/admin/locations', icon: MapPinIcon },

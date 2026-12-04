@@ -115,6 +115,17 @@ export const getAttendanceSummary = async (id: number): Promise<AttendanceSummar
     try { return (await get(`/api/attendance/student/${id}`)).summary || null; } catch { return null; }
 };
 
+/** This month against the timetable (holidays left out; a two-hour class counts 2). */
+export interface AttendanceMonth { from: string; to: string; expected: number; attended: number; absent: number; makeups_attended: number; remaining: number }
+/** A make-up arranged for this student in another batch. */
+export interface StudentMakeupRow { id: number; status: string; missed_date: string | null; missed_batch: string | null; makeup_date: string; batch_name: string; course_name: string | null; start_time: string | null; end_time: string | null }
+export const getStudentAttendance = async (id: number): Promise<{ summary: AttendanceSummary | null; month: AttendanceMonth | null; student_makeups: StudentMakeupRow[] }> => {
+    try {
+        const d = await get(`/api/attendance/student/${id}`);
+        return { summary: d.summary || null, month: d.month || null, student_makeups: d.student_makeups || [] };
+    } catch { return { summary: null, month: null, student_makeups: [] }; }
+};
+
 // --- formatting -----------------------------------------------------------
 export const inr = (n: number) => `₹${Math.round(Number(n || 0)).toLocaleString('en-IN')}`;
 

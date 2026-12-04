@@ -4,10 +4,11 @@ import AdminLayout from '../../components/admin/AdminLayout';
 import PersonEditModal from '../../components/admin/PersonEditModal';
 import { useTheme } from '../../contexts/ThemeContext';
 import {
-    Person, StudentGrade, GradeOption, Invoice, AttendanceSummary,
+    Person, StudentGrade, GradeOption, Invoice, AttendanceSummary, AttendanceMonth, StudentMakeupRow,
     getPerson, updatePerson, getChildren, getStudentGrades, setStudentGrade, clearStudentGrade,
-    listGradeOptions, getStudentInvoices, getAttendanceSummary, inr, showDate, ageFrom, isPlaceholderEmail,
+    listGradeOptions, getStudentInvoices, getStudentAttendance, inr, showDate, ageFrom, isPlaceholderEmail,
 } from '../../services/peopleAdminApi';
+import { makeupTime } from '../../components/attendance/MakeupsPanel';
 import { AdminBatch, NamedItem, listBatches, listCourses, placeStudent, slotLines } from '../../services/batchAdminApi';
 
 // Admin -> a student. Everything about them on one full-width page, and the
@@ -45,6 +46,8 @@ const StudentProfileViewPage: React.FC<{ studentId: string }> = ({ studentId }) 
     const [batches, setBatches] = useState<AdminBatch[]>([]);
     const [invoices, setInvoices] = useState<Invoice[]>([]);
     const [attendance, setAttendance] = useState<AttendanceSummary | null>(null);
+    const [attMonth, setAttMonth] = useState<AttendanceMonth | null>(null);
+    const [studentMakeups, setStudentMakeups] = useState<StudentMakeupRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
@@ -57,9 +60,9 @@ const StudentProfileViewPage: React.FC<{ studentId: string }> = ({ studentId }) 
             const s = await getPerson(id);
             const [g, go, c, b, inv, att] = await Promise.all([
                 getStudentGrades(id), listGradeOptions(), listCourses(), listBatches(),
-                getStudentInvoices(id), getAttendanceSummary(id),
+                getStudentInvoices(id), getStudentAttendance(id),
             ]);
-            setStudent(s); setGrades(g); setGradeOptions(go); setCourses(c); setBatches(b); setInvoices(inv); setAttendance(att);
+            setStudent(s); setGrades(g); setGradeOptions(go); setCourses(c); setBatches(b); setInvoices(inv); setAttendance(att.summary); setAttMonth(att.month); setStudentMakeups(att.student_makeups);
             if (s.parent_id) {
                 const [p, kids] = await Promise.all([getPerson(s.parent_id).catch(() => null), getChildren(s.parent_id).catch(() => [])]);
                 setParent(p);
@@ -333,6 +336,28 @@ const StudentProfileViewPage: React.FC<{ studentId: string }> = ({ studentId }) 
                                             <div className={`text-xs ${muted}`}>{l}</div>
                                         </div>
                                     ))}
+                                </div>
+                            )}
+                            {attMonth && attMonth.expected > 0 && (
+                                <p className={`mt-3 text-sm ${strong}`}>
+                                    This month: attended {attMonth.attended} of {attMonth.expected} classes
+                                    {attMonth.makeups_attended > 0 && <span className={muted}> · incl. {attMonth.makeups_attended} make-up</span>}
+                                    {attMonth.absent > 0 && <span className="text-red-600 dark:text-red-400"> · absent {attMonth.absent}</span>}
+                                    {attMonth.remaining > 0 && <span className={muted}> · {attMonth.remaining} to come</span>}
+                                </p>
+                            )}
+                            {studentMakeups.filter(m => m.status === 'scheduled').length > 0 && (
+                                <div className="mt-3">
+                                    <div className={`text-xs font-medium uppercase tracking-wide ${muted}`}>Make-up classes arranged</div>
+                                    <ul className="mt-1 space-y-1">
+                                        {studentMakeups.filter(m => m.status === 'scheduled').map(m => (
+                                            <li key={m.id} className={`text-sm ${strong}`}>
+                                                <span className="mr-1 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300">Make-up</span>
+                                                {showDate(m.makeup_date)}{m.start_time ? `, ${makeupTime(m.start_time)}` : ''} · {m.batch_name}
+                                                {m.missed_date && <span className={`text-xs ${muted}`}> · for {showDate(m.missed_date)}</span>}
+                                            </li>
+                                        ))}
+                                    </ul>
                                 </div>
                             )}
                         </section>

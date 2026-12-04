@@ -9,6 +9,7 @@ import {
 } from '../../api';
 import MakeupsPanel from '../../components/attendance/MakeupsPanel';
 import AttendanceOverview from '../../components/attendance/AttendanceOverview';
+import AttendanceByDay, { MakeupBadge } from '../../components/attendance/AttendanceByDay';
 import type { Batch } from '../../types';
 
 // Teachers mark their own classes in the app; this page is for the office:
@@ -41,7 +42,7 @@ const STATUS_LABEL: Record<string, string> = {
     present: 'Present', absent: 'Absent', late: 'Late', excused: 'Excused',
 };
 
-type Tab = 'overview' | 'day' | 'month' | 'makeups';
+type Tab = 'overview' | 'day' | 'summary' | 'month' | 'makeups';
 
 const TeacherFrame: React.FC<{ children: React.ReactNode }> = ({ children }) => <div className="p-4 sm:p-6">{children}</div>;
 
@@ -51,7 +52,7 @@ const AttendancePage: React.FC<{ teacher?: boolean }> = ({ teacher = false }) =>
     const { theme } = useTheme();
     const dark = theme === 'dark';
     // ?tab=makeups opens the make-up list (the dashboards link to it).
-    const [tab, setTab] = useState<Tab>(() => { const q = new URLSearchParams(window.location.search).get('tab'); return q === 'makeups' || q === 'overview' ? q : 'day'; });
+    const [tab, setTab] = useState<Tab>(() => { const q = new URLSearchParams(window.location.search).get('tab'); return q === 'makeups' || q === 'overview' || q === 'summary' ? q : 'day'; });
     // ?date=YYYY-MM-DD opens that day (the dashboard links to missed days).
     const [date, setDate] = useState(() => {
         const q = new URLSearchParams(window.location.search).get('date');
@@ -213,7 +214,7 @@ const AttendancePage: React.FC<{ teacher?: boolean }> = ({ teacher = false }) =>
             <div className={`mb-4 flex gap-4 border-b ${dark ? 'border-gray-700' : 'border-gray-200'}`}>
                 {((teacher
                     ? [['day', 'My classes'], ['makeups', 'Make-up classes']]
-                    : [['day', 'By day'], ['overview', 'Overview'], ['month', 'Monthly report'], ['makeups', 'Make-up classes']]) as [Tab, string][]).map(([id, label]) => (
+                    : [['day', 'Mark attendance'], ['summary', 'By day'], ['overview', 'Overview'], ['month', 'Monthly report'], ['makeups', 'Make-up classes']]) as [Tab, string][]).map(([id, label]) => (
                     <button
                         key={id}
                         onClick={() => setTab(id)}
@@ -284,6 +285,8 @@ const AttendancePage: React.FC<{ teacher?: boolean }> = ({ teacher = false }) =>
                     )}
                 </div>
             )}
+
+            {tab === 'summary' && !teacher && <AttendanceByDay />}
 
             {tab === 'overview' && !teacher && (
                 <AttendanceOverview onOpenBatch={(batchId, month) => { setReportBatch(String(batchId)); setMonth(month); setTab('month'); }} />
@@ -406,7 +409,11 @@ const AttendancePage: React.FC<{ teacher?: boolean }> = ({ teacher = false }) =>
                             {roster.students.length === 0 && <p className={muted}>No students in this batch.</p>}
                             {roster.students.map(s => (
                                 <div key={s.id} className={`flex items-center justify-between gap-3 border-b py-2 ${dark ? 'border-gray-700' : 'border-gray-100'}`}>
-                                    <span className={strong}>{s.name}</span>
+                                    <span className="min-w-0">
+                                        <span className={strong}>{s.name}</span>
+                                        {s.makeup && <MakeupBadge />}
+                                        {s.makeup && s.makeup_for && <span className={`block text-xs ${muted}`}>for {s.makeup_for}</span>}
+                                    </span>
                                     <div className="flex gap-1">
                                         {['present', 'late', 'absent'].map(status => (
                                             <button
