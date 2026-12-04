@@ -1841,7 +1841,14 @@ async function startServer() {
         // address with a +tag instead would look like a real mailbox to both
         // those checks, and shows families a confusing address.
         const syntheticEmail = `${generatedUserId.toLowerCase()}@child.nadanaloga.local`;
-        const placeholderPassword = await bcrypt.hash(uuidv4(), 10);
+        // Same phone as the head: the family signs in through the head, so the
+        // profile needs no password of its own. A different phone: this record
+        // is that family's only way in, so it gets the default password.
+        const last10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+        const headPhone = (await pool.query('SELECT contact_number FROM users WHERE id = $1', [headId])).rows[0]?.contact_number;
+        const ownPhone = userData.contact_number || userData.contactNumber;
+        const ownLogin = last10(ownPhone).length >= 7 && last10(ownPhone) !== last10(headPhone);
+        const placeholderPassword = await bcrypt.hash(ownLogin ? (process.env.DEFAULT_FAMILY_PASSWORD || 'nadanaloga123') : uuidv4(), 10);
 
         const result = await pool.query(
             `INSERT INTO users (name, email, password, role, class_preference, photo_url, dob, sex, contact_number, address, date_of_joining, courses, father_name, standard, school_name, grade, notes, course_expertise, user_id, preferred_location_id, parent_id, display_name, is_primary)
@@ -1869,7 +1876,48 @@ async function startServer() {
                 userData.display_name || userData.displayName || userData.name,
             ]
         );
+        if (ownLogin) await pool.query('UPDATE users SET must_change_password = true WHERE id = $1', [result.rows[0].id]);
         return result.rows[0];
+    };
+
+    // One-time repair (runs once, in the background): families who cannot sign
+    // in at all with the default password.
+    //  a) phone numbers whose only records are linked child profiles (random
+    //     password, nobody could ever sign in) -> default password;
+    //  b) office-added logins still on the old default 123456 that never set
+    //     their own password -> default password.
+    // Everyone affected is asked to set their own password at first sign-in.
+    const repairUnusableLogins = async () => {
+        try {
+            const done = (await pool.query(`SELECT 1 FROM app_settings WHERE key = 'login_repair_v1'`)).rows.length;
+            if (done) return;
+            const def = process.env.DEFAULT_FAMILY_PASSWORD || 'nadanaloga123';
+            const hash = await bcrypt.hash(def, 10);
+            const a = await pool.query(
+                `UPDATE users u SET password = $1, must_change_password = true, updated_at = NOW()
+                  WHERE u.is_deleted = false AND LOWER(u.role) IN ('student', 'parent')
+                    AND u.email ILIKE '%.nadanaloga.local'
+                    AND LENGTH(REGEXP_REPLACE(COALESCE(u.contact_number, ''), '\D', '', 'g')) >= 7
+                    AND NOT EXISTS (
+                        SELECT 1 FROM users o WHERE o.is_deleted = false AND o.id <> u.id
+                          AND o.email NOT ILIKE '%.nadanaloga.local'
+                          AND RIGHT(REGEXP_REPLACE(COALESCE(o.contact_number, ''), '\D', '', 'g'), 10)
+                            = RIGHT(REGEXP_REPLACE(COALESCE(u.contact_number, ''), '\D', '', 'g'), 10))
+                  RETURNING u.id`, [hash]);
+            let b = 0;
+            const old = (await pool.query(
+                `SELECT id, password FROM users WHERE is_deleted = false AND must_change_password = true
+                    AND LOWER(role) IN ('student', 'parent', 'teacher') AND password IS NOT NULL`)).rows;
+            for (const u of old) {
+                if (await bcrypt.compare('123456', u.password)) {
+                    await pool.query('UPDATE users SET password = $1, updated_at = NOW() WHERE id = $2', [hash, u.id]);
+                    b++;
+                }
+            }
+            await pool.query(`INSERT INTO app_settings (key, value) VALUES ('login_repair_v1', $1) ON CONFLICT (key) DO NOTHING`,
+                [JSON.stringify({ at: new Date().toISOString(), child_only_numbers: a.rowCount, old_default: b })]);
+            console.log(`[Login repair] default password set on ${a.rowCount} child-only record(s) and ${b} old-default login(s)`);
+        } catch (e) { console.error('[Login repair] failed:', e.message); }
     };
 
     // --- Fee due-date reminders ---------------------------------------------
@@ -11881,6 +11929,9 @@ Please review and approve this registration in the admin panel.`;
         };
         setTimeout(safeRun, 60 * 1000); // 1 min after startup
         setInterval(safeRun, SIX_HOURS);
+
+        // Families who could not sign in with the default password (once).
+        setTimeout(() => repairUnusableLogins(), 20 * 1000);
 
         // Instagram reels: shortly after startup, then hourly.
         setTimeout(() => syncInstagram().catch(() => {}), 30 * 1000);
