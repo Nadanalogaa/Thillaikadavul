@@ -1968,9 +1968,14 @@ async function startServer() {
 
     // Create this month's invoice for every active student, from their course +
     // grade + batch fee. Idempotent: one invoice per student+course+month.
-    const generateMonthlyInvoices = async () => {
+    // onlyStudentId: bill just this student now (added, approved, given a
+    // grade, joining date changed) instead of waiting for the 6-hourly run.
+    const generateMonthlyInvoices = async (onlyStudentId = null) => {
         const now = new Date();
-        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        // "Has the student joined yet?" uses today's date in India: the server
+        // clock is UTC, so a student joining today was skipped until 5:30 am.
+        const today = parseLocalDate(istNow().date);
+        const only = onlyStudentId ? Number(onlyStudentId) : null;
         const billingPeriod = `${MONTH_NAMES[now.getMonth()]} ${now.getFullYear()}`;
         const monthFirst = new Date(now.getFullYear(), now.getMonth(), 1);
         const monthTenth = new Date(now.getFullYear(), now.getMonth(), 10);
@@ -1983,8 +1988,8 @@ async function startServer() {
             FROM student_course_grades scg LEFT JOIN users su ON su.id = scg.student_id
             LEFT JOIN courses c ON scg.course_id = c.id
             LEFT JOIN grades g ON scg.grade_id = g.id
-            WHERE g.is_active = true
-        `);
+            WHERE g.is_active = true AND ($1::int IS NULL OR scg.student_id = $1)
+        `, [only]);
         const gradeFeesByStudent = {};
         gradeMapRes.rows.forEach((r) => { (gradeFeesByStudent[r.student_id] = gradeFeesByStudent[r.student_id] || []).push(r); });
 
@@ -1999,7 +2004,8 @@ async function startServer() {
 
         const students = await pool.query(
             `SELECT id, name, date_of_joining FROM users
-             WHERE LOWER(TRIM(role)) = 'student' AND is_deleted = false AND (status IS NULL OR LOWER(status) = 'active')`
+             WHERE LOWER(TRIM(role)) = 'student' AND is_deleted = false AND (status IS NULL OR LOWER(status) = 'active')
+               AND ($1::int IS NULL OR id = $1)`, [only]
         );
 
         let created = 0, skipped = 0, prorated = 0, notYetJoined = 0;
@@ -2601,6 +2607,7 @@ async function startServer() {
                 try {
                     const linked = await createLinkedFamilyProfile(existingUser.id, { ...userData });
                     await assignCourseGradesForStudent(linked.id, userData.course_grades || userData.courseGrades);
+                    if (String(linked.role || '').toLowerCase() === 'student') await billStudentNow(linked.id);
                     const parsedLinked = {
                         ...linked,
                         courses: safeJsonArray(linked.courses),
@@ -2677,6 +2684,7 @@ async function startServer() {
 
             // Admin may assign a grade per course at registration time.
             await assignCourseGradesForStudent(newUser.id, userData.course_grades || userData.courseGrades);
+            if (String(newUser.role || '').toLowerCase() === 'student') await billStudentNow(newUser.id);
 
             const parsedUser = {
                 ...newUser,
@@ -4262,6 +4270,9 @@ Please review and approve this registration in the admin panel.`;
             if (userData.date_of_joining !== undefined && String(before?.role || '').toLowerCase() === 'student') {
                 try { await repriceStudentMonth(Number(id)); } catch (e) { console.error('[Joining date] re-price failed:', e.message); }
             }
+            if ((userData.date_of_joining !== undefined || userData.status !== undefined) && String(before?.role || '').toLowerCase() === 'student') {
+                await billStudentNow(Number(id));
+            }
             res.json((await attachContactEmails([parseUserData(result.rows[0])]))[0]);
         } catch (error) {
             console.error('Error updating user:', error);
@@ -4312,6 +4323,7 @@ Please review and approve this registration in the admin panel.`;
             const siblings = (await pool.query(`SELECT id FROM users WHERE parent_id = $1 AND is_deleted = false AND LOWER(COALESCE(status, '')) = 'pending'`, [u.parent_id || u.id])).rows;
             for (const sbl of siblings) ids.push(Number(sbl.id));
             await pool.query(`UPDATE users SET status = 'active', updated_at = NOW() WHERE id = ANY($1::int[]) AND LOWER(COALESCE(status, '')) = 'pending'`, [ids]);
+            for (const sid of ids) await billStudentNow(sid);
             res.json({ ok: true, activated: ids.length });
             try {
                 await notifyAboutStudent(u.id, 'Welcome to Nadanaloga!', `Your registration is approved. Sign in with your phone number and the password you chose. We will contact you about a free demo class and timings.`, 'registration.welcome');
@@ -5672,6 +5684,53 @@ Please review and approve this registration in the admin panel.`;
         return changed;
     };
 
+    // After a student's grade for a course changes: this month's unpaid bill
+    // for that course takes the new grade's name and fee (keeping its pro-rata
+    // days and discount). Paid, part-paid, waived or adjusted bills stay.
+    const repriceCourseBillForGrade = async (studentId, courseId) => {
+        const now = new Date();
+        const period = `${MONTH_NAMES[now.getMonth()]} ${now.getFullYear()}`;
+        const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+        const rows = (await pool.query(
+            `SELECT i.id, i.amount, i.prorated_from, i.discount_percentage, i.currency, scg.grade_id,
+                    c.name AS course_name, g.name AS grade_name, ${STUDENT_FEE_SQL} AS monthly_fee
+               FROM invoices i
+               JOIN student_course_grades scg ON scg.student_id = i.student_id AND scg.course_id = i.course_id
+               LEFT JOIN grades g ON g.id = scg.grade_id
+               LEFT JOIN courses c ON c.id = scg.course_id
+               LEFT JOIN users su ON su.id = scg.student_id
+              WHERE i.student_id = $1 AND i.course_id = $2 AND i.billing_period = $3 AND i.charge_id IS NULL
+                AND LOWER(COALESCE(i.status, '')) NOT IN ('paid', 'waived') AND COALESCE(i.adjustment_amount, 0) = 0
+                AND NOT EXISTS (SELECT 1 FROM invoice_payments p WHERE p.invoice_id = i.id AND p.status IN ('approved', 'submitted'))`,
+            [studentId, courseId, period])).rows;
+        for (const r of rows) {
+            const monthly = Number(r.monthly_fee || 0);
+            if (!(monthly > 0)) continue;
+            const inr = String(r.currency || 'INR').toUpperCase() === 'INR';
+            const round = (v) => inr ? Math.round(v) : Math.round(v * 100) / 100;
+            let factor = 1;
+            if (r.prorated_from) {
+                const day = r.prorated_from instanceof Date ? r.prorated_from.getDate() : Number(String(r.prorated_from).slice(8, 10));
+                factor = (daysInMonth - day + 1) / daysInMonth;
+            }
+            const base = round(monthly * factor);
+            const pct = r.discount_percentage != null ? Number(r.discount_percentage) : 0;
+            const off = pct > 0 ? round((base * pct) / 100) : null;
+            const final = round(base - (off || 0));
+            await pool.query(
+                `UPDATE invoices SET amount = $1, original_amount = $2, discount_amount = $3, course_name = $4, grade_id = $5 WHERE id = $6`,
+                [final, base, off, `${r.course_name || 'Course'} - ${r.grade_name || 'Grade'}`, r.grade_id, r.id]);
+            console.log(`[Grade change] student ${studentId}: ${period} bill #${r.id} now ${r.grade_name} ${final}`);
+        }
+    };
+
+    // Create any of this month's bills a student is due but does not have yet.
+    // Same rules as the monthly run; never throws into the caller.
+    const billStudentNow = async (studentId) => {
+        try { await generateMonthlyInvoices(studentId); }
+        catch (e) { console.error(`[MonthlyInvoices] bill-now for ${studentId} failed:`, e.message); }
+    };
+
     // Batch's own monthly fee: a positive amount, or null (= the grade's fee).
     const batchFee = (v) => { const n = Number(v); return v !== null && v !== '' && Number.isFinite(n) && n > 0 ? n : null; };
 
@@ -5779,7 +5838,7 @@ Please review and approve this registration in the admin panel.`;
             // Saving the batch fee also re-prices this month's unpaid bills
             // (a no-op for bills already at that amount).
             let repriced = 0;
-            if (monthly_fee !== undefined) {
+            if (monthly_fee !== undefined || Number(result.rows[0].monthly_fee) > 0) {
                 repriced = await repriceBatchMonth(result.rows[0]).catch(e => { console.error('[Batch fee] re-price failed:', e.message); return 0; });
             }
             res.json({ ...parseBatchData(result.rows[0]), repriced_bills: repriced });
@@ -6877,6 +6936,10 @@ Please review and approve this registration in the admin panel.`;
                     await pool.query('UPDATE users SET courses = $1, updated_at = NOW() WHERE id = $2', [JSON.stringify([...list, c.name]), id]);
                 }
             }
+            // This month's bill follows the new grade; a first grade bills now.
+            try { await repriceCourseBillForGrade(Number(id), Number(course_id)); }
+            catch (e) { console.error('[Grade change] re-price failed:', e.message); }
+            await billStudentNow(Number(id));
             res.status(201).json(result.rows[0]);
 
             // Notify the student of the enrollment (fire-and-forget).

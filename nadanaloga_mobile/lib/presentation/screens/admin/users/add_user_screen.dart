@@ -1,3 +1,4 @@
+import 'join_date_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -35,6 +36,7 @@ class _AddUserScreenState extends State<AddUserScreen> {
   int? _selectedLocationId;
   final Set<String> _selectedCourses = {};
   final Map<int, int?> _courseGrades = {}; // courseId -> gradeId
+  DateTime? _joinDate = DateTime.now();
 
   List<CourseModel> _courses = [];
   List<GradeModel> _grades = [];
@@ -113,6 +115,9 @@ class _AddUserScreenState extends State<AddUserScreen> {
 
     // Grade per course (students only) — assigned server-side at creation.
     if (_role == 'Student') {
+      if (_joinDate != null) {
+        userData['date_of_joining'] = JoinDateField.format(_joinDate);
+      }
       final selectedIds = _courses
           .where((c) => _selectedCourses.contains(c.name))
           .map((c) => c.id)
@@ -342,6 +347,15 @@ class _AddUserScreenState extends State<AddUserScreen> {
                               .toList(),
                           onChanged: (v) =>
                               setState(() => _selectedLocationId = v),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // Date of joining (students): billing starts here.
+                      if (_role == 'Student') ...[
+                        JoinDateField(
+                          value: _joinDate,
+                          onChanged: (d) => setState(() => _joinDate = d),
                         ),
                         const SizedBox(height: 16),
                       ],

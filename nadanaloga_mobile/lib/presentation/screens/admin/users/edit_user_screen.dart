@@ -1,3 +1,4 @@
+import 'join_date_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -33,6 +34,8 @@ class _EditUserScreenState extends State<EditUserScreen> {
   int? _selectedLocationId;
   final Set<String> _selectedCourses = {};
   String? _status;
+  DateTime? _joinDate;
+  DateTime? _savedJoinDate;
 
   List<CourseModel> _courses = [];
   List<LocationModel> _locations = [];
@@ -64,6 +67,7 @@ class _EditUserScreenState extends State<EditUserScreen> {
         _selectedLocationId = _user!.preferredLocationId;
         _selectedCourses.addAll(_user!.courses);
         _status = _user!.status;
+        _joinDate = _savedJoinDate = JoinDateField.parse(_user!.dateOfJoining);
       }
 
       if (results[1].statusCode == 200) {
@@ -79,6 +83,8 @@ class _EditUserScreenState extends State<EditUserScreen> {
     } catch (_) {}
     if (mounted) setState(() => _loading = false);
   }
+
+  bool get _isStudent => (_user?.role ?? '').toLowerCase() == 'student';
 
   @override
   void dispose() {
@@ -108,6 +114,10 @@ class _EditUserScreenState extends State<EditUserScreen> {
       'preferred_location_id': _selectedLocationId,
       'status': _status,
     };
+    // Joining date only when changed (it re-prices this month's bill).
+    if (_isStudent && _joinDate != _savedJoinDate) {
+      userData['date_of_joining'] = JoinDateField.format(_joinDate);
+    }
 
     context
         .read<UserManagementBloc>()
@@ -203,6 +213,14 @@ class _EditUserScreenState extends State<EditUserScreen> {
                             maxLines: 2,
                           ),
                           const SizedBox(height: 16),
+
+                          if (_isStudent) ...[
+                            JoinDateField(
+                              value: _joinDate,
+                              onChanged: (d) => setState(() => _joinDate = d),
+                            ),
+                            const SizedBox(height: 16),
+                          ],
 
                           // Status
                           DropdownButtonFormField<String>(

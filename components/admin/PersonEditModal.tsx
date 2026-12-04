@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FormModalShell, Section, Field, FieldGrid, PhotoPicker, inputClass, selectClass, textareaClass } from './FormModalShell';
-import { Person, getPerson, updatePerson, dateInput, isPlaceholderEmail } from '../../services/peopleAdminApi';
+import { Person, getPerson, updatePerson, dateInput, isPlaceholderEmail, GradeOption, getStudentGrades, listGradeOptions, setStudentGrade } from '../../services/peopleAdminApi';
 import { resetPasswordToDefault } from '../../api';
 import { AdminBatch, listBatches, listCourses, NamedItem, slotLines } from '../../services/batchAdminApi';
 
@@ -42,13 +42,24 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
     const [familyEmail, setFamilyEmail] = useState('');
     const [resetting, setResetting] = useState(false);
     const [resetMsg, setResetMsg] = useState<string | null>(null);
+    // Grade per course (students): what is saved, and what is picked here.
+    const [gradeOptions, setGradeOptions] = useState<GradeOption[]>([]);
+    const [savedGrades, setSavedGrades] = useState<Record<number, number>>({});
+    const [gradePick, setGradePick] = useState<Record<number, string>>({});
 
     useEffect(() => {
         if (!isOpen || personId == null) return;
         setError(null);
         setPerson(null);
-        Promise.all([getPerson(personId), listCourses(), listBatches()])
-            .then(([p, c, b]) => {
+        setGradeOptions([]); setSavedGrades({}); setGradePick({});
+        Promise.all([getPerson(personId), listCourses(), listBatches(),
+            getStudentGrades(Number(personId)).catch(() => []), listGradeOptions().catch(() => [])])
+            .then(([p, c, b, sg, go]) => {
+                const saved: Record<number, number> = {};
+                for (const g of sg) saved[Number(g.course_id)] = Number(g.grade_id);
+                setSavedGrades(saved);
+                setGradePick(Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, String(v)])));
+                setGradeOptions(go.filter(g => g.is_active !== false));
                 setPerson(p);
                 setFamilyEmail(p.contact_email || '');
                 setCourses(c);
@@ -110,7 +121,17 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
         if (isStudent) { delete (fields as any).course_expertise; delete (fields as any).educational_qualifications; delete (fields as any).employment_type; }
         else { delete (fields as any).courses; delete (fields as any).father_name; delete (fields as any).standard; delete (fields as any).school_name; }
         try {
-            onSaved(await updatePerson(person.id, fields));
+            const saved = await updatePerson(person.id, fields);
+            // Grades changed here: saved after the details, so a course ticked
+            // above exists first. The server updates this month's unpaid bill.
+            if (isStudent) {
+                for (const c of courses) {
+                    if (!chosen.includes(c.name)) continue;
+                    const pick = Number(gradePick[c.id] || 0);
+                    if (pick && pick !== savedGrades[c.id]) await setStudentGrade(person.id, c.id, pick);
+                }
+            }
+            onSaved(saved);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not save.');
         } finally {
@@ -190,7 +211,7 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
 
                     <Section title={isStudent ? 'Courses and classes' : 'Teaching'}
                         description={isStudent
-                            ? 'Tick what the student takes. Set the grade (which sets the fee) and the batch on the profile.'
+                            ? 'Tick what the student takes and pick the grade for each (the grade sets the monthly fee). Set the batch on the profile.'
                             : 'Courses this teacher can take. Batches are assigned on the Batches page.'}>
                         <div className="mb-4 flex flex-wrap gap-2">
                             {courses.map(c => {
@@ -203,6 +224,24 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
                                 );
                             })}
                         </div>
+                        {isStudent && chosen.length > 0 && (
+                            <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                                {courses.filter(c => chosen.includes(c.name)).map(c => {
+                                    const options = gradeOptions.filter(g => g.course_id === c.id);
+                                    const changed = gradePick[c.id] && Number(gradePick[c.id]) !== savedGrades[c.id];
+                                    return (
+                                        <label key={c.id} className="block text-sm">
+                                            <span className="mb-1 block font-medium text-gray-700">{c.name} grade</span>
+                                            <select value={gradePick[c.id] || ''} onChange={e => setGradePick(prev => ({ ...prev, [c.id]: e.target.value }))}
+                                                className={`${selectClass} ${changed ? 'border-indigo-400 bg-indigo-50' : ''}`}>
+                                                <option value="">{options.length ? (savedGrades[c.id] ? '—' : 'No grade yet (not billed)') : 'No grades set up for this course'}</option>
+                                                {options.map(g => <option key={g.id} value={g.id}>{g.name} · ₹{Math.round(g.monthly_fee).toLocaleString('en-IN')}/month</option>)}
+                                            </select>
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        )}
                         {removedCourses.length > 0 && (
                             <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800">
                                 Removing {removedCourses.join(', ')}: its grade and batch place go too, and it is not billed from next month.
