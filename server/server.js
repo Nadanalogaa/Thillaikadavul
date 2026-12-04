@@ -10563,17 +10563,21 @@ Please review and approve this registration in the admin panel.`;
                 if (String(i.status).toLowerCase() === 'paid') return res.status(409).json({ message: `Bill #${i.id} is already paid.` });
                 if (i.last_proof === 'submitted') return res.status(409).json({ message: `Bill #${i.id} already has a screenshot waiting to be checked.` });
             }
+            // On-leave (waived) bills have nothing to pay: leave them out (an
+            // older app could include them, and approval then failed).
+            const payable = inv.filter(i => String(i.status).toLowerCase() !== 'waived');
+            if (payable.length === 0) return res.status(409).json({ message: 'These bills are marked on leave: nothing to pay.' });
             const proofUrl = `/uploads/payments/${req.file.filename}`;
-            const group = ids.length > 1 ? uuidv4() : null;
+            const group = payable.length > 1 ? uuidv4() : null;
             const { transaction_id, payment_date } = req.body;
             const rows = [];
-            for (const i of inv) {
+            for (const i of payable) {
                 rows.push((await pool.query(
                     `INSERT INTO invoice_payments (invoice_id, student_id, amount, payment_method, transaction_id, payment_date, proof_url, status, proof_group)
                      VALUES ($1, $2, $3, 'UPI', $4, $5, $6, 'submitted', $7) RETURNING *`,
                     [i.id, i.student_id, i.amount, transaction_id || null, payment_date || null, proofUrl, group])).rows[0]);
             }
-            const total = inv.reduce((s, i) => s + Number(i.amount || 0), 0);
+            const total = payable.reduce((s, i) => s + Number(i.amount || 0), 0);
             res.status(201).json({ success: true, payments: rows, total });
             (async () => {
                 const admins = await getActiveAdmins();
@@ -10762,7 +10766,22 @@ Please review and approve this registration in the admin panel.`;
                 // Approving a proof goes through the ledger like every other payment:
                 // receipt number, approving admin, bill marked paid, family notified,
                 // and it refuses if the bill was already paid some other way.
-                const rows = group.length ? group : [payment];
+                let rows = group.length ? group : [payment];
+                // Bills in the screenshot that were since marked on leave
+                // (waived) have nothing to collect: close those rows and
+                // approve the rest, instead of refusing the whole screenshot.
+                const waivedIds = new Set((await pool.query(
+                    `SELECT id FROM invoices WHERE id = ANY($1::int[]) AND LOWER(COALESCE(status, '')) = 'waived'`,
+                    [rows.map(r => r.invoice_id)])).rows.map(r => r.id));
+                if (waivedIds.size) {
+                    const closing = rows.filter(r => waivedIds.has(r.invoice_id)).map(r => r.id);
+                    rows = rows.filter(r => !waivedIds.has(r.invoice_id));
+                    if (!rows.length) return res.status(409).json({ message: 'Every bill in this screenshot is marked on leave: nothing to collect. Reject it, or remove the on-leave adjustment first.' });
+                    await pool.query(
+                        `UPDATE invoice_payments SET status = 'superseded', updated_at = NOW(),
+                                notes = COALESCE(notes || ' · ', '') || 'Bill on leave (no fee)'
+                          WHERE id = ANY($1::int[]) AND status = 'submitted'`, [closing]);
+                }
                 const receipt = await recordPayments({
                     invoiceIds: rows.map(r => r.invoice_id), method: payment.payment_method || 'UPI',
                     transactionId: payment.transaction_id || null,
