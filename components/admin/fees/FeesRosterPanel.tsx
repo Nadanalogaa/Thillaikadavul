@@ -73,6 +73,10 @@ const FeesRosterPanel: React.FC = () => {
     const [selected, setSelected] = useState<Set<number>>(new Set());
     const [generating, setGenerating] = useState(false);
     const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+    const [creatingFor, setCreatingFor] = useState<number | null>(null);
+    const [recordFor, setRecordFor] = useState<{ student_id: number; name: string } | null>(null);
+    const [recordMethod, setRecordMethod] = useState<'Cash' | 'UPI'>('Cash');
+    const [recordNote, setRecordNote] = useState('');
     const [sending, setSending] = useState(false);
     const [reminders, setReminders] = useState<ReminderLink[] | null>(null);
     const [collectFor, setCollectFor] = useState<{ student_id: number; name: string } | null>(null);
@@ -115,6 +119,24 @@ const FeesRosterPanel: React.FC = () => {
             if (id === requestId.current) setLoading(false);
         }
     }, [period, status, courseId, batchId, search]);
+
+    // An earlier month the student attended but was never billed for, already
+    // paid by hand: create that month's bill and record it paid in one step.
+    // The family gets no message; they only see a paid bill with a receipt.
+    const recordPastMonth = async () => {
+        if (!recordFor) return;
+        setCreatingFor(recordFor.student_id); setNotice(null);
+        try {
+            const r = await fetch('/api/fees/record-past-month', {
+                method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ student_id: recordFor.student_id, period, method: recordMethod, note: recordNote }),
+            });
+            const d = await r.json().catch(() => ({}));
+            setNotice({ kind: r.ok ? 'success' : 'error', text: `${recordFor.name}: ${d.message || (r.ok ? 'Recorded.' : 'Could not record.')}${r.ok && d.receipt_number ? ` Receipt ${d.receipt_number}.` : ''}` });
+            setRecordFor(null); setRecordNote('');
+            if (r.ok) await load();
+        } finally { setCreatingFor(null); }
+    };
 
     useEffect(() => { load(); }, [load]);
 
@@ -252,6 +274,17 @@ const FeesRosterPanel: React.FC = () => {
                     <Link to={`/admin/student/${row.student_id}`} onClick={stop} className={`inline-block w-32 text-center ${secondaryBtn}`}>
                         Set grade
                     </Link>
+                );
+            case 'no_bill':
+                // Earlier months only: this month is billed automatically.
+                if (period === periods[0]) return <span className={`inline-block w-32 text-center text-xs ${muted}`}>Bill not generated</span>;
+                return (
+                    <button type="button" disabled={creatingFor === row.student_id}
+                        onClick={e => { stop(e); setRecordMethod('Cash'); setRecordNote(''); setRecordFor({ student_id: row.student_id, name: row.name }); }}
+                        title={`Paid by hand for ${period} but never billed: record it as paid. The family is not messaged.`}
+                        className={`w-32 ${secondaryBtn}`}>
+                        {creatingFor === row.student_id ? 'Saving…' : 'Record as paid'}
+                    </button>
                 );
             default:
                 return <span className={`inline-block w-32 text-center text-xs ${muted}`}>Bill not generated</span>;
@@ -639,6 +672,32 @@ const FeesRosterPanel: React.FC = () => {
                 onClose={recorded => { setUpiFor(null); if (recorded) load(); }}
                 onViewReceipt={no => { setUpiFor(null); load(); setReceiptNo(no); }}
             />
+            {recordFor && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setRecordFor(null)}>
+                    <div className={`w-full max-w-md rounded-2xl p-5 shadow-xl ${dark ? 'bg-gray-800 text-gray-100' : 'bg-white text-gray-900'}`} onClick={e => e.stopPropagation()}>
+                        <h3 className="text-lg font-semibold">Record {period} as paid</h3>
+                        <p className={`mt-1 text-sm ${muted}`}>{recordFor.name} attended {period} but was never billed. This creates that month's bill at the usual amount and records it as already paid.</p>
+                        <div className="mt-4 flex gap-2">
+                            {(['Cash', 'UPI'] as const).map(m => (
+                                <button key={m} type="button" onClick={() => setRecordMethod(m)}
+                                    className={`flex-1 rounded-xl border px-3 py-2 text-sm font-semibold ${recordMethod === m ? 'border-indigo-600 bg-indigo-50 text-indigo-900' : dark ? 'border-gray-600' : 'border-gray-300'}`}>
+                                    Paid by {m}
+                                </button>
+                            ))}
+                        </div>
+                        <input value={recordNote} onChange={e => setRecordNote(e.target.value)} maxLength={200} placeholder="Note (optional), e.g. collected at the class on 20 Nov"
+                            className={`mt-3 w-full rounded-lg border px-3 py-2 text-sm ${dark ? 'border-gray-600 bg-gray-900' : 'border-gray-300'}`} />
+                        <p className={`mt-2 text-xs ${muted}`}>The family is not messaged. In the app they only see a paid {period} bill with its receipt.</p>
+                        <div className="mt-5 flex justify-end gap-2">
+                            <button type="button" onClick={() => setRecordFor(null)} className={secondaryBtn}>Cancel</button>
+                            <button type="button" onClick={recordPastMonth} disabled={creatingFor !== null}
+                                className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+                                {creatingFor !== null ? 'Saving…' : 'Record as paid'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
             <AdjustBillModal
                 bill={adjusting?.bill || null}
                 studentName={adjusting?.name || ''}

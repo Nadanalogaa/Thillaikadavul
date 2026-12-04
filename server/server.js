@@ -1970,11 +1970,17 @@ async function startServer() {
     // grade + batch fee. Idempotent: one invoice per student+course+month.
     // onlyStudentId: bill just this student now (added, approved, given a
     // grade, joining date changed) instead of waiting for the 6-hourly run.
-    const generateMonthlyInvoices = async (onlyStudentId = null) => {
-        const now = new Date();
+    // forMonth (a Date in an earlier month, with onlyStudentId): create that
+    // month's missing bill for one student — the office's "Create bill" for a
+    // month the student attended but was never billed (added late, grade set
+    // after the month ended). No "fees ready" message for those.
+    const generateMonthlyInvoices = async (onlyStudentId = null, forMonth = null) => {
+        const past = forMonth && onlyStudentId ? forMonth : null;
+        const now = past ? new Date(past.getFullYear(), past.getMonth(), 15) : new Date();
         // "Has the student joined yet?" uses today's date in India: the server
         // clock is UTC, so a student joining today was skipped until 5:30 am.
-        const today = parseLocalDate(istNow().date);
+        // For an earlier month: joined by that month's last day.
+        const today = past ? new Date(past.getFullYear(), past.getMonth() + 1, 0) : parseLocalDate(istNow().date);
         const only = onlyStudentId ? Number(onlyStudentId) : null;
         const billingPeriod = `${MONTH_NAMES[now.getMonth()]} ${now.getFullYear()}`;
         const monthFirst = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -2114,7 +2120,7 @@ async function startServer() {
         }
 
         // One "fees ready" message per family (not one per bill), to the parent.
-        (async () => {
+        if (!past) (async () => {
             try {
                 const byContact = new Map();
                 for (const line of newLines) {
@@ -2136,6 +2142,59 @@ async function startServer() {
         console.log(`[MonthlyInvoices] ${billingPeriod}: created ${created} (${prorated} pro-rata), skipped ${skipped} (existed), ${noGrade} with no grade, ${overseasNoFee} overseas with no fee listed, ${notYetJoined} not yet joined.`);
         return { billingPeriod, created, prorated, skipped, noGrade, overseasNoFee, notYetJoined };
     };
+
+    // Office: a student attended an EARLIER month but was never billed for it
+    // (added late, grade set after the month ended) and the family already paid
+    // by hand. Creates that month's bill and records it paid in one step, with
+    // no message to the family — they see only a paid bill and receipt. If the
+    // payment cannot be recorded, the new bill is removed again, so the family
+    // never has an unpaid bill (or a reminder) for it.
+    app.post('/api/fees/record-past-month', ensureAdmin, async (req, res) => {
+        try {
+            const studentId = Number(req.body?.student_id);
+            const method = String(req.body?.method || 'Cash').toLowerCase() === 'upi' ? 'UPI' : 'Cash';
+            const note = String(req.body?.note || '').trim().slice(0, 200);
+            const m = String(req.body?.period || '').match(/^([A-Za-z]+) (\d{4})$/);
+            const monthIdx = m ? MONTH_NAMES.findIndex(n => n.toLowerCase() === m[1].toLowerCase()) : -1;
+            if (!studentId || monthIdx < 0) return res.status(400).json({ message: 'Student and month are required.' });
+            const first = new Date(Number(m[2]), monthIdx, 1);
+            const { date: todayIst } = istNow();
+            const thisMonth = new Date(Number(todayIst.slice(0, 4)), Number(todayIst.slice(5, 7)) - 1, 1);
+            if (first >= thisMonth) return res.status(400).json({ message: 'This is for an earlier month only. This month is billed automatically.' });
+            const period = `${MONTH_NAMES[monthIdx]} ${m[2]}`;
+            const before = new Set((await pool.query('SELECT id FROM invoices WHERE student_id = $1 AND billing_period = $2', [studentId, period])).rows.map(r => r.id));
+            const r = await generateMonthlyInvoices(studentId, first);
+            const created = (await pool.query(
+                'SELECT id FROM invoices WHERE student_id = $1 AND billing_period = $2 AND charge_id IS NULL ORDER BY id', [studentId, period]))
+                .rows.map(x => x.id).filter(id => !before.has(id));
+            if (!created.length) {
+                const why = r.noGrade ? 'they have no grade set (the grade sets the fee)'
+                    : r.notYetJoined ? 'their joining date is after that month'
+                    : r.skipped ? 'a bill for that month already exists'
+                    : r.overseasNoFee ? 'no overseas fee is listed for their course'
+                    : 'they are not an active student';
+                return res.status(422).json({ message: `Nothing recorded: ${why}.` });
+            }
+            try {
+                const result = await recordPayments({
+                    invoiceIds: created, method,
+                    collectedBy: { id: req.session.user.id, name: req.session.user.name || 'Admin' },
+                    notes: note || `Collected before it was billed (${period})`,
+                    notify: false,
+                });
+                const total = (await pool.query('SELECT COALESCE(SUM(amount), 0) AS t FROM invoices WHERE id = ANY($1::int[])', [created])).rows[0].t;
+                console.log(`[Past month] ${req.session.user.name || 'Admin'} recorded ${period} as paid for student ${studentId}: ${created.length} bill(s), receipt ${result?.receiptNumber || result?.receipt_number || ''}`);
+                return res.json({ ok: true, bills: created.length, total: Number(total), receipt_number: result?.receiptNumber || result?.receipt_number || null,
+                    message: `${period}: ${created.length} bill${created.length === 1 ? '' : 's'} recorded as paid (${method}).` });
+            } catch (e) {
+                await pool.query('DELETE FROM invoices WHERE id = ANY($1::int[]) AND LOWER(COALESCE(status, \'\')) <> \'paid\'', [created]);
+                throw e;
+            }
+        } catch (error) {
+            console.error('Error recording past month:', error);
+            res.status(error.status || 500).json({ message: error.status ? error.message : 'Server error recording the past month.' });
+        }
+    });
 
     // Manual trigger so an admin can generate this month's invoices on demand.
     app.post('/api/admin/generate-monthly-invoices', ensureAdmin, async (req, res) => {
@@ -2558,7 +2617,7 @@ async function startServer() {
             
             const normalizedEmail = userData.email.toLowerCase();
             
-            const existingUserResult = await pool.query('SELECT id, is_deleted FROM users WHERE email = $1', [normalizedEmail]);
+            const existingUserResult = await pool.query('SELECT id, is_deleted, role, is_super_admin FROM users WHERE email = $1', [normalizedEmail]);
             if (existingUserResult.rows.length > 0) {
                 const existingUser = existingUserResult.rows[0];
                 if (existingUser.is_deleted) {
@@ -2599,6 +2658,12 @@ async function startServer() {
                     };
                     delete parsedUser.password;
                     return res.status(201).json(parsedUser);
+                }
+                // A staff (admin) login's email: never file a student under it —
+                // the student would become the admin's "child" and the family's
+                // fee messages would go to the admin.
+                if (String(existingUser.role || '').toLowerCase() === 'admin' || existingUser.is_super_admin === true) {
+                    return res.status(409).json({ message: "That email belongs to a staff (admin) login. Use the family's own email, or leave it for the family to add later." });
                 }
                 // Email already belongs to an active account → attach this person
                 // as a linked family profile (shared single login) rather than
