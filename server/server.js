@@ -4307,7 +4307,7 @@ Please review and approve this registration in the admin panel.`;
             values.push(id);
             const query = `UPDATE users SET ${updateFields.join(', ')}, updated_at = NOW() WHERE id = $${paramCount} RETURNING *`;
 
-            const before = (await pool.query('SELECT role, courses FROM users WHERE id = $1', [id])).rows[0];
+            const before = (await pool.query('SELECT role, courses, date_of_joining FROM users WHERE id = $1', [id])).rows[0];
             const result = await pool.query(query, values);
             if (result.rows.length === 0) {
                 return res.status(404).json({ message: 'User not found' });
@@ -4332,8 +4332,14 @@ Please review and approve this registration in the admin panel.`;
                 }
             }
             // A changed joining date re-prices this month's unpaid bill (pro-rata or full).
-            if (userData.date_of_joining !== undefined && String(before?.role || '').toLowerCase() === 'student') {
+            // A changed joining date re-prices the unpaid bills it affects: this
+            // month's (pro-rata or full) and earlier months'. Only when the date
+            // really changed — the edit form sends it on every save.
+            const dayOf = (v) => (v ? toDateStr(parseLocalDate(v)) : null);
+            if (userData.date_of_joining !== undefined && String(before?.role || '').toLowerCase() === 'student'
+                && dayOf(before.date_of_joining) !== dayOf(result.rows[0].date_of_joining)) {
                 try { await repriceStudentMonth(Number(id)); } catch (e) { console.error('[Joining date] re-price failed:', e.message); }
+                try { await repriceStudentEarlierMonths(Number(id)); } catch (e) { console.error('[Joining date] earlier months failed:', e.message); }
             }
             if ((userData.date_of_joining !== undefined || userData.status !== undefined) && String(before?.role || '').toLowerCase() === 'student') {
                 await billStudentNow(Number(id));
@@ -5694,6 +5700,62 @@ Please review and approve this registration in the admin panel.`;
             changed++;
         }
         if (changed) console.log(`[Batch fee] ${batch.batch_name}: re-priced ${changed} unpaid ${period} bill(s).`);
+        return changed;
+    };
+
+    // After a student's joining date changes: earlier months' unpaid monthly
+    // bills follow it too (a student first billed 3 days because the joining
+    // date was missing, then dated to the 1st, owes the full month). Each bill
+    // keeps its own grade's fee (the grade it was billed at) and its due date;
+    // only the amount and pro-rata day change. Paid, part-paid, waived,
+    // adjusted or screenshot-pending bills are left alone. No message is sent.
+    const repriceStudentEarlierMonths = async (studentId) => {
+        const now = new Date();
+        const curFirst = new Date(now.getFullYear(), now.getMonth(), 1);
+        const u = (await pool.query('SELECT date_of_joining FROM users WHERE id = $1', [studentId])).rows[0];
+        if (!u) return 0;
+        const joined = u.date_of_joining ? parseLocalDate(u.date_of_joining) : null;
+        const rows = (await pool.query(
+            `SELECT i.id, i.amount, i.original_amount, i.billing_period, i.discount_percentage, i.currency, i.prorated_from,
+                    COALESCE((SELECT b.monthly_fee FROM batches b WHERE b.course_id = i.course_id AND i.student_id = ANY(b.student_ids)
+                               AND b.monthly_fee > 0 ORDER BY b.id LIMIT 1), g.monthly_fee) AS inr_fee
+               FROM invoices i LEFT JOIN grades g ON g.id = i.grade_id
+              WHERE i.student_id = $1 AND i.charge_id IS NULL
+                AND LOWER(COALESCE(i.status, '')) NOT IN ('paid', 'waived') AND COALESCE(i.adjustment_amount, 0) = 0
+                AND NOT EXISTS (SELECT 1 FROM invoice_payments p WHERE p.invoice_id = i.id AND p.status IN ('approved', 'submitted'))`,
+            [studentId])).rows;
+        let changed = 0;
+        for (const r of rows) {
+            const m = String(r.billing_period || '').match(/^([A-Za-z]+) (\d{4})$/);
+            const mi = m ? MONTH_NAMES.findIndex(n => n.toLowerCase() === m[1].toLowerCase()) : -1;
+            if (mi < 0) continue;
+            const first = new Date(Number(m[2]), mi, 1);
+            if (first >= curFirst) continue;                      // this month: repriceStudentMonth
+            const dim = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+            const last = new Date(first.getFullYear(), first.getMonth(), dim);
+            if (joined && joined > last) continue;                // billed before the joining month: leave for the office
+            const inr = String(r.currency || 'INR').toUpperCase() === 'INR';
+            const round = (v) => inr ? Math.round(v) : Math.round(v * 100) / 100;
+            const oldDay = r.prorated_from ? (r.prorated_from instanceof Date ? r.prorated_from.getDate() : Number(String(r.prorated_from).slice(8, 10))) : 1;
+            const oldFactor = (dim - oldDay + 1) / dim;
+            // Monthly fee: the bill's own grade (INR), else back from the bill itself.
+            const monthly = inr && Number(r.inr_fee) > 0 ? Number(r.inr_fee)
+                : (Number(r.original_amount || r.amount) / (oldFactor || 1));
+            if (!(monthly > 0)) continue;
+            const joinedThere = joined && joined >= first && joined.getDate() > 1;
+            const factor = joinedThere ? (dim - joined.getDate() + 1) / dim : 1;
+            const proratedFrom = joinedThere ? toDateStr(joined) : null;
+            const base = round(monthly * factor);
+            const pct = r.discount_percentage != null ? Number(r.discount_percentage) : 0;
+            const off = pct > 0 ? round((base * pct) / 100) : null;
+            const final = round(base - (off || 0));
+            const sameDay = (r.prorated_from ? toDateStr(parseLocalDate(r.prorated_from)) : null) === proratedFrom;
+            if (final === Number(r.amount) && sameDay) continue;
+            await pool.query('UPDATE invoices SET amount = $1, original_amount = $2, discount_amount = $3, prorated_from = $4 WHERE id = $5',
+                [final, base, off, proratedFrom, r.id]);
+            changed++;
+            console.log(`[Joining date] student ${studentId}: ${r.billing_period} bill #${r.id} ${Number(r.amount)} -> ${final}`);
+        }
         return changed;
     };
 
