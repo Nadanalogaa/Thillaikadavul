@@ -223,7 +223,10 @@ class _UserListViewState extends State<_UserListView> {
                         final user = users[index];
                         return UserCard(
                           user: user,
-                          onTap: () => context.push('/admin/users/${user.id}'),
+                          onTap: () async {
+                            await context.push('/admin/users/${user.id}');
+                            if (mounted) _loadUsers();
+                          },
                         );
                       },
                     ),
@@ -256,7 +259,10 @@ class _UserListViewState extends State<_UserListView> {
         ],
       ),
       floatingActionButton: FloatingActionButton(
-        onPressed: () => context.push('/admin/users/add'),
+        onPressed: () async {
+          await context.push('/admin/users/add');
+          if (mounted) _loadUsers();
+        },
         child: const Icon(Icons.person_add),
       ),
     );

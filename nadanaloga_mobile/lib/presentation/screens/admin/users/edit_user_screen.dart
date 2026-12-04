@@ -28,6 +28,7 @@ class _EditUserScreenState extends State<EditUserScreen> {
   final _nameController = TextEditingController();
   final _contactController = TextEditingController();
   final _fatherNameController = TextEditingController();
+  final _motherNameController = TextEditingController();
   final _addressController = TextEditingController();
 
   String _classPreference = 'Hybrid';
@@ -62,6 +63,7 @@ class _EditUserScreenState extends State<EditUserScreen> {
         _nameController.text = _user!.name;
         _contactController.text = _user!.contactNumber ?? '';
         _fatherNameController.text = _user!.fatherName ?? '';
+        _motherNameController.text = _user!.motherName ?? '';
         _addressController.text = _user!.address ?? '';
         _classPreference = _user!.classPreference ?? 'Hybrid';
         _selectedLocationId = _user!.preferredLocationId;
@@ -91,6 +93,7 @@ class _EditUserScreenState extends State<EditUserScreen> {
     _nameController.dispose();
     _contactController.dispose();
     _fatherNameController.dispose();
+    _motherNameController.dispose();
     _addressController.dispose();
     super.dispose();
   }
@@ -107,6 +110,9 @@ class _EditUserScreenState extends State<EditUserScreen> {
       'father_name': _fatherNameController.text.trim().isEmpty
           ? null
           : _fatherNameController.text.trim(),
+      'mother_name': _motherNameController.text.trim().isEmpty
+          ? null
+          : _motherNameController.text.trim(),
       'address': _addressController.text.trim().isEmpty
           ? null
           : _addressController.text.trim(),
@@ -197,6 +203,15 @@ class _EditUserScreenState extends State<EditUserScreen> {
                             controller: _fatherNameController,
                             decoration: const InputDecoration(
                               labelText: "Father's Name",
+                              prefixIcon: Icon(Icons.person_outline),
+                            ),
+                            textCapitalization: TextCapitalization.words,
+                          ),
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            controller: _motherNameController,
+                            decoration: const InputDecoration(
+                              labelText: "Mother's Name",
                               prefixIcon: Icon(Icons.person_outline),
                             ),
                             textCapitalization: TextCapitalization.words,

@@ -23,6 +23,7 @@ export interface Person {
     photo_url: string | null;
     courses: string[];
     father_name: string | null;
+    mother_name?: string | null;
     standard: string | null;
     school_name: string | null;
     notes: string | null;

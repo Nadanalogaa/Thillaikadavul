@@ -80,7 +80,10 @@ class _StudentDetailDrilldownScreenState extends State<StudentDetailDrilldownScr
               if (student != null)
                 IconButton(
                   icon: const Icon(Icons.edit_outlined),
-                  onPressed: () => context.push('/admin/users/${student!.id}/edit'),
+                  onPressed: () async {
+                    await context.push('/admin/users/${student!.id}/edit');
+                    if (context.mounted) context.read<UserManagementBloc>().add(LoadUsers());
+                  },
                 ),
             ],
           ),

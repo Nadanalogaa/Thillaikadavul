@@ -649,6 +649,7 @@ export const registerUser = async (userData: Partial<User>[], sendEmails: boolea
       if (user.city) completeUserData.city = user.city;
       if (user.postalCode) completeUserData.postal_code = user.postalCode;
       if (user.fatherName) completeUserData.father_name = user.fatherName;
+      if ((user as any).motherName) completeUserData.mother_name = (user as any).motherName;
       if (user.standard) completeUserData.standard = user.standard;
       if (user.schoolName) completeUserData.school_name = user.schoolName;
       if (user.grade) completeUserData.grade = user.grade;

@@ -29,6 +29,7 @@ class _AddUserScreenState extends State<AddUserScreen> {
   final _passwordController = TextEditingController();
   final _contactController = TextEditingController();
   final _fatherNameController = TextEditingController();
+  final _motherNameController = TextEditingController();
   final _addressController = TextEditingController();
 
   String _role = 'Student';
@@ -84,6 +85,7 @@ class _AddUserScreenState extends State<AddUserScreen> {
     _passwordController.dispose();
     _contactController.dispose();
     _fatherNameController.dispose();
+    _motherNameController.dispose();
     _addressController.dispose();
     super.dispose();
   }
@@ -103,6 +105,9 @@ class _AddUserScreenState extends State<AddUserScreen> {
       'father_name': _fatherNameController.text.trim().isEmpty
           ? null
           : _fatherNameController.text.trim(),
+      'mother_name': _motherNameController.text.trim().isEmpty
+          ? null
+          : _motherNameController.text.trim(),
       'address': _addressController.text.trim().isEmpty
           ? null
           : _addressController.text.trim(),
@@ -287,6 +292,15 @@ class _AddUserScreenState extends State<AddUserScreen> {
                         controller: _fatherNameController,
                         decoration: const InputDecoration(
                           labelText: "Father's Name",
+                          prefixIcon: Icon(Icons.person_outline),
+                        ),
+                        textCapitalization: TextCapitalization.words,
+                      ),
+                      const SizedBox(height: 16),
+                      TextFormField(
+                        controller: _motherNameController,
+                        decoration: const InputDecoration(
+                          labelText: "Mother's Name",
                           prefixIcon: Icon(Icons.person_outline),
                         ),
                         textCapitalization: TextCapitalization.words,

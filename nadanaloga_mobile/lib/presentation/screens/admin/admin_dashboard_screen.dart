@@ -462,7 +462,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Widget _quickActions() {
     return QuickActionsRow(actions: [
       QuickAction(Icons.person_add_alt_1, 'Add student', AppColors.studentAccent,
-          () => context.push('/admin/users/add')),
+          () async {
+        await context.push('/admin/users/add');
+        if (mounted) _loadInsights();
+      }),
       QuickAction(Icons.group_add_outlined, 'New batch', AppColors.primary,
           () async {
         final created = await context.push<bool>('/admin/batches/add');
@@ -472,7 +475,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         }
       }),
       QuickAction(Icons.event_outlined, 'Add event', AppColors.info,
-          () => context.push('/admin/events/add')),
+          () async {
+        await context.push('/admin/events/add');
+        if (mounted) _loadInsights();
+      }),
       // One-off bills are raised only as extra bills.
       QuickAction(Icons.receipt_long_outlined, 'Extra bill', AppColors.success,
           () => _openPage(const ExtraBillFormScreen())),

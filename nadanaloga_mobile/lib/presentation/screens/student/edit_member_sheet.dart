@@ -34,6 +34,7 @@ class _EditMemberSheetState extends State<_EditMemberSheet> {
   late final TextEditingController _school;
   late final TextEditingController _standard;
   late final TextEditingController _guardian;
+  late final TextEditingController _mother;
   late final TextEditingController _address;
   late final TextEditingController _email;
   String? _dob; // YYYY-MM-DD
@@ -51,6 +52,7 @@ class _EditMemberSheetState extends State<_EditMemberSheet> {
     _school = TextEditingController(text: m.schoolName ?? '');
     _standard = TextEditingController(text: m.standard ?? '');
     _guardian = TextEditingController(text: m.fatherName ?? '');
+    _mother = TextEditingController(text: m.motherName ?? '');
     _address = TextEditingController(text: m.address ?? '');
     // A child's own address is a stand-in; the family's real email is contactEmail.
     final own = m.email.toLowerCase().endsWith('.nadanaloga.local') ? '' : m.email;
@@ -79,7 +81,7 @@ class _EditMemberSheetState extends State<_EditMemberSheet> {
 
   @override
   void dispose() {
-    for (final c in [_name, _school, _standard, _guardian, _address, _email]) {
+    for (final c in [_name, _school, _standard, _guardian, _mother, _address, _email]) {
       c.dispose();
     }
     super.dispose();
@@ -118,6 +120,7 @@ class _EditMemberSheetState extends State<_EditMemberSheet> {
       if (!_isParent) 'school_name': _school.text.trim(),
       if (!_isParent) 'standard': _standard.text.trim(),
       if (!_isParent) 'father_name': _guardian.text.trim(),
+      if (!_isParent) 'mother_name': _mother.text.trim(),
       'address': _address.text.trim(),
       'email': _email.text.trim(),
     });
@@ -202,7 +205,9 @@ class _EditMemberSheetState extends State<_EditMemberSheet> {
                 ],
               ),
               const SizedBox(height: 12),
-              TextField(controller: _guardian, decoration: _dec('Parent / guardian name'), textCapitalization: TextCapitalization.words),
+              TextField(controller: _guardian, decoration: _dec("Father's name"), textCapitalization: TextCapitalization.words),
+              const SizedBox(height: 12),
+              TextField(controller: _mother, decoration: _dec("Mother's name"), textCapitalization: TextCapitalization.words),
             ],
             const SizedBox(height: 12),
             TextField(controller: _address, decoration: _dec('Address'), maxLines: 2, textCapitalization: TextCapitalization.sentences),

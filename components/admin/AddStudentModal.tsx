@@ -20,7 +20,6 @@ interface AddStudentModalProps {
 const EMPTY_STUDENT: Partial<User> = {
     role: UserRole.Student,
     sex: Sex.Male,
-    grade: Grade.Grade1,
     courses: [],
     classPreference: ClassPreference.Online,
     schedules: [],
@@ -151,8 +150,11 @@ const AddStudentModal: React.FC<AddStudentModalProps> = ({ isOpen, onClose, onSa
                     <Field label="Password" hint="Leave empty for the default 'nadanaloga123' (the family is asked to change it at first sign-in)." span={2} htmlFor="password-add">
                         <input type="password" id="password-add" name="password" value={formData.password || ''} onChange={handleChange} className={inputClass} placeholder="Optional" />
                     </Field>
-                    <Field label="Parent / guardian's name" span={2} htmlFor="fatherName-add">
+                    <Field label="Father's name" span={2} htmlFor="fatherName-add">
                         <input type="text" id="fatherName-add" name="fatherName" value={formData.fatherName || ''} onChange={handleChange} className={inputClass} />
+                    </Field>
+                    <Field label="Mother's name" span={2} htmlFor="motherName-add">
+                        <input type="text" id="motherName-add" name="motherName" value={formData.motherName || ''} onChange={handleChange} className={inputClass} />
                     </Field>
                     <Field label="Status" span={2} htmlFor="status-add">
                         <select id="status-add" name="status" value={formData.status} onChange={handleChange} className={selectClass}>
@@ -236,17 +238,12 @@ const AddStudentModal: React.FC<AddStudentModalProps> = ({ isOpen, onClose, onSa
 
             <Section title="Academic details">
                 <FieldGrid>
-                    <Field label="Date of joining" span={2} htmlFor="doj-add">
+                    <Field label="Date of joining" span={3} htmlFor="doj-add">
                         <input type="date" id="doj-add" name="dateOfJoining" value={formData.dateOfJoining || ''} onChange={handleChange} required className={inputClass} />
                     </Field>
-                    <Field label="Class preference" span={2} htmlFor="classpref-add">
+                    <Field label="Class preference" span={3} htmlFor="classpref-add">
                         <select id="classpref-add" name="classPreference" value={formData.classPreference} onChange={handleChange} className={selectClass}>
                             {Object.values(ClassPreference).filter(p => p !== ClassPreference.Hybrid).map(p => <option key={p} value={p}>{p}</option>)}
-                        </select>
-                    </Field>
-                    <Field label="Grade (legacy)" span={2} htmlFor="grade-add">
-                        <select id="grade-add" name="grade" value={formData.grade} onChange={handleChange} className={selectClass}>
-                            {GRADES.map(g => <option key={g} value={g}>{g}</option>)}
                         </select>
                     </Field>
                     <Field label="Standard" span={3} htmlFor="standard-add">

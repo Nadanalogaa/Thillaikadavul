@@ -693,6 +693,8 @@ async function startServer() {
         // it last signed in, and from which client — so the office knows who
         // registered themselves and who actually uses the app.
         await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS registered_via VARCHAR(20)`);
+        // Students: the father's name is father_name; the mother's name here.
+        await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS mother_name VARCHAR(255)`);
         await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS registered_by INTEGER`);
         await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ`);
         await client.query(`ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_client VARCHAR(20)`);
@@ -843,6 +845,12 @@ async function startServer() {
                 await client.query(`ALTER TABLE invoices ADD COLUMN IF NOT EXISTS charge_option TEXT`);
                 await client.query(`ALTER TABLE invoices ADD COLUMN IF NOT EXISTS quantity INTEGER`);
                 await client.query(`CREATE INDEX IF NOT EXISTS idx_invoices_charge ON invoices (charge_id) WHERE charge_id IS NOT NULL`);
+                // The fees pages look bills up by month and by student, and each
+                // bill's latest payment/screenshot: without these every lookup
+                // read the whole table.
+                await client.query(`CREATE INDEX IF NOT EXISTS idx_invoices_period ON invoices (billing_period)`);
+                await client.query(`CREATE INDEX IF NOT EXISTS idx_invoices_student ON invoices (student_id)`);
+                await client.query(`CREATE INDEX IF NOT EXISTS idx_invoice_payments_invoice ON invoice_payments (invoice_id, id DESC)`);
             } catch (error) {
                 console.error('[DB] ✗ Fee ledger columns failed:', error.message);
             }
@@ -2256,7 +2264,7 @@ async function startServer() {
     // academy, as do class preference, courses, grades, batches and fees.
     const FAMILY_EDITABLE = {
         name: 'text', dob: 'date', sex: 'text', school_name: 'text', standard: 'text',
-        father_name: 'text', address: 'text',
+        father_name: 'text', mother_name: 'text', address: 'text',
     };
     // ---- Leave requests ------------------------------------------------------
     // A family asks for a child's leave, a teacher for her own. The admin
@@ -2672,6 +2680,8 @@ async function startServer() {
                 try {
                     const linked = await createLinkedFamilyProfile(existingUser.id, { ...userData });
                     await assignCourseGradesForStudent(linked.id, userData.course_grades || userData.courseGrades);
+                    const linkedMother = String(userData.mother_name || userData.motherName || '').trim();
+                    if (linkedMother) await pool.query('UPDATE users SET mother_name = $1 WHERE id = $2', [linkedMother.slice(0, 255), linked.id]);
                     if (String(linked.role || '').toLowerCase() === 'student') await billStudentNow(linked.id);
                     const parsedLinked = {
                         ...linked,
@@ -2749,6 +2759,8 @@ async function startServer() {
 
             // Admin may assign a grade per course at registration time.
             await assignCourseGradesForStudent(newUser.id, userData.course_grades || userData.courseGrades);
+            const motherName = String(userData.mother_name || userData.motherName || '').trim();
+            if (motherName) await pool.query('UPDATE users SET mother_name = $1 WHERE id = $2', [motherName.slice(0, 255), newUser.id]);
             if (String(newUser.role || '').toLowerCase() === 'student') await billStudentNow(newUser.id);
 
             const parsedUser = {

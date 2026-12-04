@@ -46,7 +46,8 @@ class MemberProfileCard extends StatelessWidget {
         ['Class preference', s.classPreference!],
       if (s.dateOfJoining != null && s.dateOfJoining!.isNotEmpty)
         ['Joined', formatDisplayDate(s.dateOfJoining!)],
-      if (!isParent && s.fatherName != null && s.fatherName!.isNotEmpty) ['Parent / guardian', s.fatherName!],
+      if (!isParent && s.fatherName != null && s.fatherName!.isNotEmpty) ["Father's name", s.fatherName!],
+      if (!isParent && s.motherName != null && s.motherName!.isNotEmpty) ["Mother's name", s.motherName!],
       if (s.address != null && s.address!.trim().isNotEmpty) ['Address', s.address!.trim()],
     ];
     return Card(

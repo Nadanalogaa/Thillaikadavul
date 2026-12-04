@@ -272,6 +272,11 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                   icon: Icons.person,
                   label: "Father's Name",
                   value: user.fatherName!),
+            if (user.motherName != null && user.motherName!.isNotEmpty)
+              _InfoRow(
+                  icon: Icons.person,
+                  label: "Mother's Name",
+                  value: user.motherName!),
             if (user.address != null)
               _InfoRow(
                   icon: Icons.location_on,
@@ -379,7 +384,10 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                       title: Text(child.name),
                       subtitle: Text(child.userId ?? 'Student'),
                       trailing: const Icon(Icons.chevron_right),
-                      onTap: () => context.push('/admin/users/${child.id}'),
+                      onTap: () async {
+                        await context.push('/admin/users/${child.id}');
+                        if (mounted) _loadUser();
+                      },
                     ),
                   ),
                 ),
@@ -406,7 +414,9 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
 
     switch (action) {
       case 'edit':
-        context.push('/admin/users/${user.id}/edit');
+        context.push('/admin/users/${user.id}/edit').then((_) {
+          if (mounted) _loadUser();
+        });
         break;
       case 'make_admin':
         final confirmed = await ConfirmDialog.show(

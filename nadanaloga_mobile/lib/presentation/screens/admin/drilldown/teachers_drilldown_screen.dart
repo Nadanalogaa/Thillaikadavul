@@ -152,7 +152,10 @@ class _TeachersDrilldownScreenState extends State<TeachersDrilldownScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.small(
-        onPressed: () => context.push('/admin/users/add'),
+        onPressed: () async {
+          await context.push('/admin/users/add');
+          if (mounted) context.read<UserManagementBloc>().add(LoadUsers());
+        },
         backgroundColor: AppColors.teacherAccent,
         child: const Icon(Icons.person_add, size: 20),
       ).animate().scale(delay: 300.ms, duration: 200.ms),

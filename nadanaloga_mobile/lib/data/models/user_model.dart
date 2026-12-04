@@ -89,6 +89,7 @@ class UserModel {
   final String? dateOfJoining;
   final List<String> courses;
   final String? fatherName;
+  final String? motherName;
   final String? standard;
   final String? schoolName;
   final String? grade;
@@ -126,6 +127,7 @@ class UserModel {
     this.dateOfJoining,
     this.courses = const [],
     this.fatherName,
+    this.motherName,
     this.standard,
     this.schoolName,
     this.grade,
@@ -165,6 +167,7 @@ class UserModel {
       dateOfJoining: json['date_of_joining'] as String?,
       courses: _parseStringList(json['courses']),
       fatherName: json['father_name'] as String?,
+      motherName: json['mother_name'] as String?,
       standard: json['standard'] as String?,
       schoolName: json['school_name'] as String?,
       grade: json['grade'] as String?,

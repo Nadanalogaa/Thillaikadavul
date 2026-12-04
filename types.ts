@@ -200,6 +200,7 @@ export interface User {
   // Student specific
   courses?: string[];
   fatherName?: string;
+  motherName?: string;
   standard?: string;
   schoolName?: string;
   grade?: Grade;

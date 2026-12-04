@@ -306,7 +306,8 @@ const StudentProfileViewPage: React.FC<{ studentId: string }> = ({ studentId }) 
 
                         <section className={card}>
                             <h2 className={`mb-2 text-lg font-semibold ${strong}`}>Family</h2>
-                            <Row label="Parent / guardian" value={parent?.name || student.father_name} />
+                            <Row label="Father's name" value={student.father_name || parent?.name} />
+                            <Row label="Mother's name" value={student.mother_name} />
                             <Row label="Phone (login)" value={(parent?.contact_number || student.contact_number) && <a className="text-brand-primary" href={`tel:${parent?.contact_number || student.contact_number}`}>{parent?.contact_number || student.contact_number}</a>} />
                             <Row label="Email" value={email} />
                             <Row label="Family account" value={parent?.user_id} />

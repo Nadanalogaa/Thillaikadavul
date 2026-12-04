@@ -109,7 +109,8 @@ const FeesRosterPanel: React.FC = () => {
         setLoading(true);
         setError(null);
         try {
-            const data = await getFeesRoster({ period, status, course_id: courseId, batch_id: batchId, search });
+            // Every status at once; the chips filter below, without a reload.
+            const data = await getFeesRoster({ period, course_id: courseId, batch_id: batchId, search });
             if (id !== requestId.current) return;
             setRoster(data);
         } catch (e) {
@@ -118,7 +119,7 @@ const FeesRosterPanel: React.FC = () => {
         } finally {
             if (id === requestId.current) setLoading(false);
         }
-    }, [period, status, courseId, batchId, search]);
+    }, [period, courseId, batchId, search]);
 
     // An earlier month the student attended but was never billed for, already
     // paid by hand: create that month's bill and record it paid in one step.
@@ -143,7 +144,10 @@ const FeesRosterPanel: React.FC = () => {
     // A new month is a new set of bills: start with a clean slate.
     useEffect(() => { setSelected(new Set()); setExpanded(new Set()); }, [period]);
 
-    const rows = roster?.rows || [];
+    const allRows = roster?.rows || [];
+    const rows = useMemo(() => !status ? allRows
+        : status === 'screenshot' ? allRows.filter(r => r.screenshot)
+        : allRows.filter(r => r.status === status), [allRows, status]);
     const summary = roster?.summary;
     const batchesForCourse = courseId ? batches.filter(b => String(b.courseId) === String(courseId)) : batches;
 

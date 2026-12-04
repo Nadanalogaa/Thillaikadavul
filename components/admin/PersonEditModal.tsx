@@ -78,6 +78,7 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
                     photo_url: p.photo_url || '',
                     notes: p.notes || '',
                     father_name: p.father_name || '',
+                    mother_name: p.mother_name || '',
                     standard: p.standard || '',
                     school_name: p.school_name || '',
                     courses: p.courses,
@@ -119,7 +120,7 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
             if (fe && fe.toLowerCase() !== String(person.contact_email || '').toLowerCase()) (fields as any).family_email = fe;
         }
         if (isStudent) { delete (fields as any).course_expertise; delete (fields as any).educational_qualifications; delete (fields as any).employment_type; }
-        else { delete (fields as any).courses; delete (fields as any).father_name; delete (fields as any).standard; delete (fields as any).school_name; }
+        else { delete (fields as any).courses; delete (fields as any).father_name; delete (fields as any).mother_name; delete (fields as any).standard; delete (fields as any).school_name; }
         try {
             const saved = await updatePerson(person.id, fields);
             // Grades changed here: saved after the details, so a course ticked
@@ -190,9 +191,14 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
                                 </Field>
                             )}
                             {isStudent && (
-                                <Field label="Parent / guardian" span={6} htmlFor="p-father">
-                                    <input id="p-father" value={form.father_name || ''} onChange={e => set('father_name', e.target.value)} className={inputClass} />
-                                </Field>
+                                <>
+                                    <Field label="Father's name" span={3} htmlFor="p-father">
+                                        <input id="p-father" value={form.father_name || ''} onChange={e => set('father_name', e.target.value)} className={inputClass} />
+                                    </Field>
+                                    <Field label="Mother's name" span={3} htmlFor="p-mother">
+                                        <input id="p-mother" value={form.mother_name || ''} onChange={e => set('mother_name', e.target.value)} className={inputClass} />
+                                    </Field>
+                                </>
                             )}
                             {isStudent && (
                                 <Field label="Fees billed in" span={6} htmlFor="p-currency"
