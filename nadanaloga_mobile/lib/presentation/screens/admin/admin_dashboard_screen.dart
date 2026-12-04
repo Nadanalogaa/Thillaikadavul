@@ -21,6 +21,7 @@ import 'fees/extra_bill_detail_screen.dart';
 import 'fees/extra_bill_form_screen.dart';
 import 'insights/dashboard_widgets.dart';
 import 'insights/insights_data.dart';
+import 'signups_screen.dart';
 
 /// Admin home: greeting, headline counts, today's classes, fees with a
 /// 6-month trend, and tiles for everything that needs attention. Every tile
@@ -467,6 +468,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           () => _openPage(const AttendanceTodayScreen(allClasses: true))),
       QuickAction(Icons.swap_horiz_rounded, 'Compensation',
           const Color(0xFF7C3AED), () => _openPage(const CompensationScreen())),
+      QuickAction(Icons.how_to_reg_outlined, 'Sign-ups', AppColors.warning,
+          () => _openPage(const SignupsScreen())),
       QuickAction(Icons.person_add_alt_1, 'Add student', AppColors.studentAccent,
           () async {
         await context.push('/admin/users/add');

@@ -252,6 +252,7 @@ class UserModel {
     List<String>? courses,
     String? classPreference,
     int? preferredLocationId,
+    String? dob,
   }) {
     final payload = <String, dynamic>{
       'name': name,
@@ -263,6 +264,7 @@ class UserModel {
       'address': address,
       'courses': courses ?? [],
       'class_preference': classPreference ?? 'Hybrid',
+      if (dob != null && dob.isNotEmpty) 'dob': dob,
     };
     if (preferredLocationId != null) {
       payload['preferred_location_id'] = preferredLocationId;

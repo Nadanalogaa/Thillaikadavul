@@ -38,6 +38,7 @@ class _AddUserScreenState extends State<AddUserScreen> {
   final Set<String> _selectedCourses = {};
   final Map<int, int?> _courseGrades = {}; // courseId -> gradeId
   DateTime? _joinDate = DateTime.now();
+  DateTime? _dob;
 
   List<CourseModel> _courses = [];
   List<GradeModel> _grades = [];
@@ -123,6 +124,7 @@ class _AddUserScreenState extends State<AddUserScreen> {
 
     // Grade per course (students only) — assigned server-side at creation.
     if (_role == 'Student') {
+      if (_dob != null) userData['dob'] = JoinDateField.format(_dob);
       if (_joinDate != null) {
         userData['date_of_joining'] = JoinDateField.format(_joinDate);
       }
@@ -373,6 +375,11 @@ class _AddUserScreenState extends State<AddUserScreen> {
 
                       // Date of joining (students): billing starts here.
                       if (_role == 'Student') ...[
+                        DateOfBirthField(
+                          initialValue: _dob,
+                          onChanged: (d) => setState(() => _dob = d),
+                        ),
+                        const SizedBox(height: 16),
                         JoinDateField(
                           value: _joinDate,
                           onChanged: (d) => setState(() => _joinDate = d),

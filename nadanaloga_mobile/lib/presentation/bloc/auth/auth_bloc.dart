@@ -85,6 +85,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         courses: event.courses,
         classPreference: event.classPreference,
         preferredLocationId: event.preferredLocationId,
+        dob: event.dob,
       );
 
       final response = await _apiClient.register(payload);

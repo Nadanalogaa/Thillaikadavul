@@ -16,6 +16,7 @@ import '../../../di/injection_container.dart';
 import '../../bloc/auth/auth_bloc.dart';
 import '../../bloc/auth/auth_event.dart';
 import '../../bloc/auth/auth_state.dart';
+import '../admin/users/join_date_field.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -36,6 +37,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   String _selectedClassPreference = 'Hybrid';
+  DateTime? _dob;
 
   // Photo
   XFile? _selectedPhoto;
@@ -203,6 +205,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               courses: _selectedCourseNames.toList(),
               classPreference: _selectedClassPreference,
               preferredLocationId: _showLocationPicker ? _selectedLocationId : null,
+              dob: JoinDateField.format(_dob),
               photoFile: _selectedPhoto,
             ),
           );
@@ -499,6 +502,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       }
                       return null;
                     },
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Student's date of birth (required)
+                  DateOfBirthField(
+                    initialValue: _dob,
+                    onChanged: (d) => setState(() => _dob = d),
                   ),
                   const SizedBox(height: 20),
 

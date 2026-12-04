@@ -56,3 +56,50 @@ class JoinDateField extends StatelessWidget {
     );
   }
 }
+
+/// A student's date of birth (required): tap to pick; a future day can't be
+/// chosen. Inside a [Form] it shows "Choose the date of birth" until set.
+class DateOfBirthField extends FormField<DateTime> {
+  DateOfBirthField({
+    super.key,
+    super.initialValue,
+    required ValueChanged<DateTime> onChanged,
+    String label = 'Date of birth *',
+  }) : super(
+          validator: (v) => v == null ? 'Choose the date of birth' : null,
+          builder: (field) {
+            final v = field.value;
+            return InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () async {
+                final now = DateTime.now();
+                final today = DateTime(now.year, now.month, now.day);
+                final picked = await showDatePicker(
+                  context: field.context,
+                  initialDate: v ?? DateTime(today.year - 8, today.month, today.day),
+                  firstDate: DateTime(1940),
+                  lastDate: today,
+                  initialDatePickerMode: v == null ? DatePickerMode.year : DatePickerMode.day,
+                  helpText: 'Date of birth',
+                );
+                if (picked != null) {
+                  field.didChange(picked);
+                  onChanged(picked);
+                }
+              },
+              child: InputDecorator(
+                isEmpty: v == null,
+                decoration: InputDecoration(
+                  labelText: label,
+                  prefixIcon: const Icon(Icons.cake_outlined),
+                  suffixIcon: const Icon(Icons.edit_calendar_outlined),
+                  errorText: field.errorText,
+                ),
+                child: Text(v == null
+                    ? ''
+                    : '${v.day} ${JoinDateField._months[v.month - 1]} ${v.year}'),
+              ),
+            );
+          },
+        );
+}

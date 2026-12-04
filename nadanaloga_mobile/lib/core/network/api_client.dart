@@ -900,6 +900,25 @@ class ApiClient {
         options: Options(validateStatus: (_) => true));
   }
 
+  // --- Sign-ups waiting for approval ---
+
+  Future<Response> getSignups() {
+    return _dio.get(ApiEndpoints.adminSignups,
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// Activates the sign-up (and its parent and siblings) and welcomes them.
+  Future<Response> approveSignup(int id) {
+    return _dio.post(ApiEndpoints.approveUser(id),
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// Removes a waiting sign-up (a duplicate or a wrong entry).
+  Future<Response> rejectSignup(int id) {
+    return _dio.post(ApiEndpoints.rejectUser(id),
+        options: Options(validateStatus: (_) => true));
+  }
+
   // --- Holidays ---
 
   /// Upcoming holidays; an admin passes [all] for every one.

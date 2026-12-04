@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { notificationLink } from '../utils/notificationLink';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BellIcon } from './icons';
 import { 
@@ -12,7 +14,10 @@ import {
 import type { User, EventNotification } from '../types';
 
 interface NotificationBellProps {
-  user: User;
+  user?: User;
+  // The admin pages pass it as currentUser; without this the bell there
+  // never loaded anything.
+  currentUser?: User | null;
 }
 
 interface Notification {
@@ -27,7 +32,15 @@ interface Notification {
   eventData?: any;
 }
 
-const UnifiedNotificationBell: React.FC<NotificationBellProps> = ({ user }) => {
+const UnifiedNotificationBell: React.FC<NotificationBellProps> = ({ user: userProp, currentUser }) => {
+  const user = (userProp || currentUser || undefined) as User | undefined;
+  const navigate = useNavigate();
+  // Tapping a notification marks it read and opens the page it is about.
+  const openNotification = (n: any) => {
+    if (!n.read) handleMarkAsRead(n);
+    const to = notificationLink(n.subject, (user as any)?.role);
+    if (to) { setIsOpen(false); navigate(to); }
+  };
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isOpen, setIsOpen] = useState(false);
@@ -204,6 +217,7 @@ const UnifiedNotificationBell: React.FC<NotificationBellProps> = ({ user }) => {
       {/* Bell Icon */}
       <motion.button
         onClick={toggleDropdown}
+        aria-label="Notifications"
         className="relative p-2 text-gray-600 hover:text-gray-800 transition-colors duration-200 rounded-full hover:bg-gray-100"
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
@@ -300,7 +314,7 @@ const UnifiedNotificationBell: React.FC<NotificationBellProps> = ({ user }) => {
                             ? 'bg-orange-50 border-l-orange-500'
                             : 'bg-blue-50 border-l-blue-500'
                     }`}
-                    onClick={() => !notification.read && handleMarkAsRead(notification)}
+                    onClick={() => openNotification(notification)}
                   >
                     <div className="p-4">
                       <div className="flex items-start space-x-3">

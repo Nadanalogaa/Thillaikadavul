@@ -17,6 +17,7 @@ import '../../bloc/fee/fee_bloc.dart';
 import '../../bloc/fee/fee_event.dart';
 import 'admin_dashboard_screen.dart';
 import 'batches/batch_list_screen.dart';
+import 'signups_screen.dart';
 import 'fees/fee_management_screen.dart';
 import 'users/user_list_screen.dart';
 
@@ -124,6 +125,13 @@ class _MoreMenuScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final menuItems = <_MenuItem>[
+      _MenuItem(
+        icon: Icons.how_to_reg_outlined,
+        title: 'Sign-ups',
+        subtitle: 'New students',
+        onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const SignupsScreen())),
+      ),
       _MenuItem(
         icon: Icons.menu_book,
         title: 'Courses',

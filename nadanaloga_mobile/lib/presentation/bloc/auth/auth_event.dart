@@ -33,6 +33,9 @@ class AuthRegisterRequested extends AuthEvent {
   final List<String>? courses;
   final String? classPreference;
   final int? preferredLocationId;
+
+  /// The student's date of birth, yyyy-mm-dd.
+  final String? dob;
   final XFile? photoFile;
 
   const AuthRegisterRequested({
@@ -45,6 +48,7 @@ class AuthRegisterRequested extends AuthEvent {
     this.courses,
     this.classPreference,
     this.preferredLocationId,
+    this.dob,
     this.photoFile,
   });
 

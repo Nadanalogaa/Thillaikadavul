@@ -138,6 +138,11 @@ class ApiEndpoints {
   static const String studentMakeupAbsences = '$apiPrefix/student-makeups/absences';
   static const String studentMakeupOptions = '$apiPrefix/student-makeups/options';
   static String studentMakeup(int id) => '$apiPrefix/student-makeups/$id';
+  // Students who registered themselves and wait for an admin to approve.
+  static const String adminSignups = '$apiPrefix/admin/signups';
+  static String approveUser(int id) => '$apiPrefix/users/$id/approve';
+  static String rejectUser(int id) => '$apiPrefix/users/$id/reject';
+
   // School-wide holidays (no classes).
   static const String holidays = '$apiPrefix/holidays';
   static String holiday(int id) => '$apiPrefix/holidays/$id';
