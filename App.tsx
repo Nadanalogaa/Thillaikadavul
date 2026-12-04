@@ -21,6 +21,7 @@ import LeavePage from './pages/student/LeavePage';
 import TeacherLeavePage from './pages/teacher/TeacherLeavePage';
 import LeaveRequestsPage from './pages/admin/LeaveRequestsPage';
 import InstagramReelsPage from './pages/admin/InstagramReelsPage';
+import LoginsPage from './pages/admin/LoginsPage';
 import CompensationPage from './pages/admin/CompensationPage';
 import HolidaysPage from './pages/admin/HolidaysPage';
 import TimetablePage from './pages/admin/TimetablePage';
@@ -291,6 +292,7 @@ function App() {
             <Route path="/admin/holidays" element={<AdminProtectedRoute><HolidaysPage /></AdminProtectedRoute>} />
             <Route path="/admin/leave-requests" element={<AdminProtectedRoute><LeaveRequestsPage /></AdminProtectedRoute>} />
             <Route path="/admin/instagram" element={<AdminProtectedRoute><InstagramReelsPage /></AdminProtectedRoute>} />
+            <Route path="/admin/logins" element={<AdminProtectedRoute><LoginsPage /></AdminProtectedRoute>} />
             <Route path="/admin/timetable" element={<AdminProtectedRoute><TimetablePage /></AdminProtectedRoute>} />
             <Route path="/admin/audit-log" element={<AdminProtectedRoute><AuditLogPage /></AdminProtectedRoute>} />
             <Route path="/admin/notifications" element={<AdminProtectedRoute><NotificationSettingsPage /></AdminProtectedRoute>} />

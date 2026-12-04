@@ -4507,6 +4507,86 @@ Please review and approve this registration in the admin panel.`;
         }
     });
 
+    // Family logins: one row per family (everyone on one phone number, plus
+    // their children) and per teacher — who they are, the number they sign in
+    // with, whether they still use the default password or set their own (the
+    // password itself is never readable), awaiting approval, and when they last
+    // signed in. Admin resets to the default or approves from this list.
+    app.get('/api/admin/logins', ensureAdmin, async (req, res) => {
+        try {
+            const rows = (await pool.query(
+                `SELECT id, user_id, COALESCE(display_name, name) AS name, role, contact_number, email, parent_id,
+                        LOWER(COALESCE(status, 'active')) AS status, must_change_password, last_login_at, last_login_client,
+                        COALESCE(login_count, 0) AS login_count, registered_via, created_at
+                   FROM users WHERE is_deleted = false AND LOWER(TRIM(role)) IN ('student', 'parent', 'teacher')`)).rows;
+            const byId = new Map(rows.map(r => [Number(r.id), r]));
+            const key10 = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length >= 7 ? d.slice(-10) : null; };
+            const groupOf = (r) => {
+                const parent = r.parent_id ? byId.get(Number(r.parent_id)) : null;
+                const k = key10((parent || r).contact_number);
+                return k ? `p:${k}` : `u:${parent ? parent.id : r.id}`;
+            };
+            const groups = new Map();
+            for (const r of rows) {
+                const g = groupOf(r);
+                if (!groups.has(g)) groups.set(g, []);
+                groups.get(g).push(r);
+            }
+            const placeholder = (e) => String(e || '').toLowerCase().endsWith('.nadanaloga.local');
+            const out = [];
+            for (const [g, list] of groups) {
+                const students = list.filter(r => String(r.role).toLowerCase() === 'student');
+                const teachers = list.filter(r => String(r.role).toLowerCase() === 'teacher');
+                if (!students.length && !teachers.length) continue;
+                // Rows someone can sign in with: a real email, or a record alone on its number.
+                const logins = list.filter(r => !r.parent_id || !placeholder(r.email));
+                const signedAt = list.map(r => r.last_login_at).filter(Boolean).sort((x, y) => new Date(y) - new Date(x))[0] || null;
+                const last = signedAt ? list.find(r => r.last_login_at && new Date(r.last_login_at).getTime() === new Date(signedAt).getTime()) : null;
+                const own = logins.some(r => r.must_change_password === false);
+                const pending = students.some(r => r.status === 'pending');
+                const inactive = students.length > 0 && students.every(r => r.status !== 'active' && r.status !== 'pending');
+                const first = students[0] || teachers[0];
+                out.push({
+                    key: g,
+                    kind: teachers.length ? (students.length ? 'teacher_family' : 'teacher') : 'family',
+                    phone: (logins[0] || first).contact_number || null,
+                    login_name: (logins.find(r => !r.parent_id) || first).name,
+                    students: students.map(r => ({ id: Number(r.id), user_id: r.user_id, name: r.name, status: r.status })),
+                    teachers: teachers.map(r => ({ id: Number(r.id), user_id: r.user_id, name: r.name })),
+                    password: own ? 'own' : 'default',
+                    pending, inactive,
+                    signed_in: !!signedAt,
+                    last_login_at: signedAt,
+                    last_login_client: last ? last.last_login_client : null,
+                    login_count: list.reduce((n, r) => n + Number(r.login_count || 0), 0),
+                    registered_via: (students.find(r => r.registered_via) || {}).registered_via || null,
+                    reset_id: Number((students[0] || teachers[0]).id),
+                    // A teacher's own login is reset on its own (the family reset covers parents/students).
+                    teacher_reset_id: teachers[0] ? Number(teachers[0].id) : null,
+                    teacher_password: teachers[0] ? (teachers[0].must_change_password === false ? 'own' : 'default') : null,
+                    approve_id: pending ? Number(students.find(r => r.status === 'pending').id) : null,
+                });
+            }
+            out.sort((x, y) => String(x.login_name || '').localeCompare(String(y.login_name || '')));
+            const fam = out.filter(r => r.kind !== 'teacher' && !r.inactive);
+            const counts = {
+                families: fam.length,
+                students: fam.reduce((n, r) => n + r.students.length, 0),
+                signed_in: fam.filter(r => r.signed_in).length,
+                never_signed_in: fam.filter(r => !r.signed_in && !r.pending).length,
+                default_password: fam.filter(r => r.password === 'default' && !r.pending).length,
+                own_password: fam.filter(r => r.password === 'own').length,
+                pending: fam.filter(r => r.pending).length,
+                teachers: out.filter(r => r.kind !== 'family').length,
+                teachers_signed_in: out.filter(r => r.kind !== 'family' && r.signed_in).length,
+            };
+            res.json({ default_password: process.env.DEFAULT_FAMILY_PASSWORD || 'nadanaloga123', counts, rows: out });
+        } catch (error) {
+            console.error('Error listing logins:', error);
+            res.status(500).json({ message: 'Server error listing family logins.' });
+        }
+    });
+
     app.post('/api/users/:id/reset-password', ensureAdmin, async (req, res) => {
         try {
             const u = (await pool.query('SELECT id, role, contact_number FROM users WHERE id = $1 AND is_deleted = false', [req.params.id])).rows[0];
