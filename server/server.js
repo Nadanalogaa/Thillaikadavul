@@ -3288,7 +3288,9 @@ async function startServer() {
                   (SELECT count(*) FROM attendance a JOIN class_sessions s ON s.id = a.session_id WHERE s.session_date >= mm.start AND s.session_date < mm.next)::int AS attendance_total,
                   (SELECT count(*) FROM class_sessions s WHERE s.marked_at IS NOT NULL AND s.session_date >= mm.start AND s.session_date < mm.next)::int AS classes_marked
                 FROM mm ORDER BY mm.start`)).rows
-                .map(r => ({ ...r, profit: Number(r.collected) - Number(r.expenses) }));
+                // Profit for a month = that month's fees collected − that month's expenses
+                // (fees paid late still count, in the month they were billed for).
+                .map(r => ({ ...r, profit: Number(r.fee_collected) - Number(r.expenses) }));
 
             const teachers = (await pool.query(`
                 WITH b AS (

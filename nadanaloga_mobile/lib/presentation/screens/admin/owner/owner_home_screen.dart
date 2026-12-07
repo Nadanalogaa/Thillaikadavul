@@ -888,22 +888,12 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
               lines: 2)),
       _kpi(
           Icons.account_balance_wallet_outlined,
-          const Color(0xFF0284C7),
-          'Received',
-          _money(m.collected),
-          ch((s) => s.collected,
-              _receivedLine(m.receivedFor) ?? 'all payments $inP',
-              lines: 2)),
-      _kpi(
-          Icons.trending_up,
-          const Color(0xFF7C3AED),
-          'Profit',
-          _money(m.profit),
-          ch(
-              (s) => s.profit,
-              _show
-                  ? 'Received − expenses ${_inr(m.expenses)}'
-                  : 'Received − expenses')),
+          AppColors.warning,
+          'Expenses',
+          _money(m.expenses),
+          ch((s) => s.expenses, 'spent $inP', upIsBad: true)),
+      _kpi(Icons.trending_up, const Color(0xFF7C3AED), 'Profit',
+          _money(m.profit), ch((s) => s.profit, 'Collected − expenses')),
       _kpi(
           Icons.people_outline,
           const Color(0xFF7C3AED),
@@ -963,12 +953,12 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         title: 'Money, last 12 months',
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            _legend(AppColors.success, 'Received'),
+            _legend(AppColors.success, 'Collected'),
             _legend(AppColors.warning, 'Expenses')
           ]),
           const SizedBox(height: 10),
           _bars(
-              a: (x) => x.collected,
+              a: (x) => x.feeCollected,
               b: (x) => x.expenses,
               ca: AppColors.success,
               cb: AppColors.warning,
@@ -1091,6 +1081,35 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                       size: 18, color: AppColors.textSecondary),
                 ]),
               ),
+            ),
+        ]),
+      ),
+      // Overall, not tied to the month picked above: all money that came in
+      // each month, and which months' fees it paid.
+      _card(
+        title: 'Money received',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text(
+              "All payments that came in each month, for any month's fees or extra bills.",
+              style: TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          for (final x in _months.reversed.take(4))
+            Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Expanded(
+                          child: Text(x.period,
+                              style: const TextStyle(
+                                  fontSize: 13, fontWeight: FontWeight.w600))),
+                      _money(x.collected, size: 14),
+                    ]),
+                    if (_receivedLine(x.receivedFor) != null)
+                      Text(_receivedLine(x.receivedFor)!,
+                          style: const TextStyle(
+                              fontSize: 11.5, color: AppColors.textSecondary)),
+                  ]),
             ),
         ]),
       ),

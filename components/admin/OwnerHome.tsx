@@ -131,7 +131,7 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
     const sameMonthLastYear = mode === 'month' && selP ? periods.find(p => p.id === `${Number(selP.id.slice(0, 4)) - 1}${selP.id.slice(4)}`) : undefined;
     const pickMode = (next: 'month' | 'year') => { setMode(next); setSelId(''); setCmpId(''); };
     const money = (n: number, short = false) => <HiddenAmount show={show}>{short ? shortInr(n) : inr(n)}</HiddenAmount>;
-    const maxMoney = useMemo(() => Math.max(1, ...months.map(x => Math.max(x.collected, x.expenses))), [months]);
+    const maxMoney = useMemo(() => Math.max(1, ...months.map(x => Math.max(x.fee_collected ?? 0, x.expenses))), [months]);
     const maxStudents = useMemo(() => Math.max(1, ...months.map(x => x.active_students)), [months]);
     const maxCourse = Math.max(1, ...(data?.courses || []).map(x => x.students));
     const hour = new Date().getHours();
@@ -232,8 +232,8 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                             <Kpi icon={Receipt} label="Billed" tint="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300" value={money(m.billed)} change={ch(m.billed, c?.billed)} sub={was(c && money(c.billed)) || <span className="inline-flex items-center gap-1">Outstanding {money(Math.max(0, m.billed - m.fee_collected))}</span>} />
                             <Kpi icon={IndianRupee} label="Collected" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={money(m.fee_collected)} change={ch(m.fee_collected, c?.fee_collected)} sub={was(c && money(c.fee_collected)) || (methodLine(m.by_method) ?? (m.billed ? `${Math.round((m.fee_collected / m.billed) * 100)}% of billed` : 'of this period\'s bills'))} />
-                            <Kpi icon={Wallet} label="Received" tint="bg-sky-50 text-sky-600 dark:bg-sky-900/40 dark:text-sky-300" value={money(m.collected)} change={ch(m.collected, c?.collected)} sub={was(c && money(c.collected)) || (receivedLine(m.received_for) ?? (mode === 'year' ? `all payments in ${selP.label}` : 'all payments this month'))} />
-                            <Kpi icon={TrendingUp} label="Profit" tint="bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300" value={money(m.profit)} change={ch(m.profit, c?.profit)} sub={was(c && money(c.profit)) || <span className="inline-flex items-center gap-1">Received − expenses {money(m.expenses)}</span>} />
+                            <Kpi icon={Wallet} label="Expenses" tint="bg-amber-50 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300" value={money(m.expenses)} change={ch(m.expenses, c?.expenses, { upIsBad: true })} sub={was(c && money(c.expenses)) || selP.label} />
+                            <Kpi icon={TrendingUp} label="Profit" tint="bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300" value={money(m.profit)} change={ch(m.profit, c?.profit)} sub={was(c && money(c.profit)) || 'Collected − expenses'} />
                             <Kpi icon={Users} label="Active students" tint="bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300" value={m.active_students} change={ch(m.active_students, c?.active_students, { asCount: true })} sub={was(c?.active_students) || (mode === 'year' ? 'at the end of the year' : 'this month')} />
                             <Kpi icon={UserPlus} label="New students" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={m.new_students} change={ch(m.new_students, c?.new_students, { asCount: true })} sub={was(c?.new_students) || 'joined'} />
                             <Kpi icon={UserMinus} label="Students left" tint="bg-red-50 text-red-600 dark:bg-red-900/40 dark:text-red-300" value={m.left_students} change={ch(m.left_students, c?.left_students, { upIsBad: true, asCount: true })} sub={was(c?.left_students) || 'removed or inactive'} />
@@ -243,13 +243,13 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
 
                         {/* Charts */}
                         <div className="grid gap-5 lg:grid-cols-2">
-                            <Card title="Money, last 12 months" action={<div className="flex gap-3 text-xs text-gray-500"><span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />Received</span><span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-amber-400" />Expenses</span></div>}>
+                            <Card title="Money, last 12 months" action={<div className="flex gap-3 text-xs text-gray-500"><span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />Collected</span><span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-amber-400" />Expenses</span></div>}>
                                 <div className="flex h-44 items-end gap-1.5">
                                     {months.map((x, i) => (
-                                        <button key={x.key} type="button" onClick={() => { setMode('month'); setSelId(x.key); }} title={show ? `${x.period}: received ${inr(x.collected)}, expenses ${inr(x.expenses)}` : x.period}
+                                        <button key={x.key} type="button" onClick={() => { setMode('month'); setSelId(x.key); }} title={show ? `${x.period}: collected ${inr(x.fee_collected ?? 0)}, expenses ${inr(x.expenses)}` : x.period}
                                             className={`group flex h-full flex-1 flex-col justify-end rounded-md px-0.5 ${i === sel ? 'bg-indigo-50 dark:bg-indigo-900/30' : ''}`}>
                                             <div className="flex h-full items-end justify-center gap-0.5">
-                                                <div className="w-1/2 rounded-t bg-emerald-500 transition-all group-hover:bg-emerald-600" style={{ height: `${(x.collected / maxMoney) * 100}%`, minHeight: x.collected ? 3 : 0 }} />
+                                                <div className="w-1/2 rounded-t bg-emerald-500 transition-all group-hover:bg-emerald-600" style={{ height: `${((x.fee_collected ?? 0) / maxMoney) * 100}%`, minHeight: x.fee_collected ? 3 : 0 }} />
                                                 <div className="w-1/2 rounded-t bg-amber-400 transition-all group-hover:bg-amber-500" style={{ height: `${(x.expenses / maxMoney) * 100}%`, minHeight: x.expenses ? 3 : 0 }} />
                                             </div>
                                             <span className={`mt-1 text-center text-[10px] ${i === sel ? 'font-semibold text-indigo-700 dark:text-indigo-300' : 'text-gray-400'}`}>{monthShort(x.period)}</span>
@@ -278,7 +278,7 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                             <div className="-mx-2 overflow-x-auto">
                                 <table className="w-full min-w-[640px] text-sm">
                                     <thead className="text-xs uppercase text-gray-500 dark:text-gray-400">
-                                        <tr>{['Month', 'Billed', 'Collected', 'Received', 'Expenses', 'Profit', 'Active', 'New', 'Left', 'Attendance'].map(h => <th key={h} className="px-2 py-2 text-left font-medium">{h}</th>)}</tr>
+                                        <tr>{['Month', 'Billed', 'Collected', 'Expenses', 'Profit', 'Active', 'New', 'Left', 'Attendance'].map(h => <th key={h} className="px-2 py-2 text-left font-medium">{h}</th>)}</tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                                         {[...months].reverse().slice(0, 6).map(x => (
@@ -286,7 +286,6 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                                                 <td className="whitespace-nowrap px-2 py-2 font-medium text-gray-900 dark:text-white">{x.period}</td>
                                                 <td className="px-2 py-2">{money(x.billed, true)}</td>
                                                 <td className="px-2 py-2">{money(x.fee_collected ?? 0, true)}</td>
-                                                <td className="px-2 py-2">{money(x.collected, true)}</td>
                                                 <td className="px-2 py-2">{money(x.expenses, true)}</td>
                                                 <td className={`px-2 py-2 font-semibold ${show ? (x.profit < 0 ? 'text-red-600' : 'text-emerald-700 dark:text-emerald-300') : ''}`}>{money(x.profit, true)}</td>
                                                 <td className="px-2 py-2">{x.active_students}</td>
@@ -347,6 +346,21 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                                             ))}
                                         </div>
                                     )}
+                                </Card>
+                                {/* Money received — overall, not tied to the month picked above */}
+                                <Card title="Money received">
+                                    <p className="-mt-2 mb-3 text-xs text-gray-500 dark:text-gray-400">All payments that came in each month, for any month's fees or extra bills.</p>
+                                    <div className="divide-y divide-gray-100 dark:divide-gray-700">
+                                        {[...allMonths].reverse().slice(0, 4).map(x => (
+                                            <div key={x.key} className="py-2">
+                                                <div className="flex items-center justify-between gap-2 text-sm">
+                                                    <span className="font-medium text-gray-800 dark:text-gray-100">{x.period}</span>
+                                                    <span className="font-semibold text-gray-900 dark:text-white">{money(x.collected)}</span>
+                                                </div>
+                                                {(x.received_for || []).length > 0 && <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">{receivedLine(x.received_for || [])}</div>}
+                                            </div>
+                                        ))}
+                                    </div>
                                 </Card>
                                 {/* Courses */}
                                 <Card title="Students by course">
