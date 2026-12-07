@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
     AlertTriangle, BookOpen, CalendarCheck, CalendarX, Cake, ChevronRight, ClipboardList, GraduationCap,
-    IndianRupee, Layers, MessageSquare, Receipt, RefreshCw, CalendarClock, CalendarDays, UserPlus, Users, UserX, Image as ImageIcon,
+    IndianRupee, Layers, MessageSquare, Receipt, RefreshCw, CalendarClock, CalendarDays, UserPlus, Users, UserX, Image as ImageIcon, Eye, EyeOff,
 } from 'lucide-react';
 import Modal from '../Modal';
 import { placeStudent } from '../../services/batchAdminApi';
@@ -50,8 +50,12 @@ export interface Insights {
     app_usage?: { students: number; signed_in: number; active_30d: number; android: number; iphone: number; self_registered: number; teachers?: number; teachers_signed_in?: number };
 }
 
-const rupees = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
-const short = (n: number) => (n >= 100000 ? `₹${(n / 100000).toFixed(n >= 1000000 ? 0 : 1)}L` : n >= 1000 ? `₹${Math.round(n / 1000)}k` : rupees(n));
+// Fee amounts stay hidden on the dashboard until the eye is tapped (someone
+// may be looking at the screen). Set from the component's state each render.
+let moneyVisible = false;
+const HIDDEN = '₹ ••••';
+const rupees = (n: number) => (moneyVisible ? `₹${Math.round(n || 0).toLocaleString('en-IN')}` : HIDDEN);
+const short = (n: number) => !moneyVisible ? HIDDEN : (n >= 100000 ? `₹${(n / 100000).toFixed(n >= 1000000 ? 0 : 1)}L` : n >= 1000 ? `₹${Math.round(n / 1000)}k` : rupees(n));
 const showDate = (v?: string | null) => (v ? new Date(`${v}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—');
 const dayLabel = (v: string) => new Date(`${v}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 const clock = (t?: string) => {
@@ -161,6 +165,9 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const [open, setOpen] = useState<Open>(null);
+    // Amounts hidden each time the dashboard opens; the eye shows them.
+    const [showMoney, setShowMoney] = useState(false);
+    moneyVisible = showMoney;
     const load = useCallback(() => {
         setLoading(true);
         return fetchInsights().then(d => { setData(d); setError(null); }).catch(e => setError(e.message)).finally(() => setLoading(false));
@@ -185,10 +192,17 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
                     <p className="text-sm text-gray-500 dark:text-gray-400">{new Date(`${data.today.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
                     <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{greeting}</h1>
                 </div>
-                <button type="button" onClick={load} disabled={loading}
-                    className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200">
-                    <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
-                </button>
+                <div className="flex gap-2">
+                    <button type="button" onClick={() => setShowMoney(v => !v)} aria-pressed={showMoney}
+                        title={showMoney ? 'Hide amounts' : 'Show amounts'}
+                        className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200">
+                        {showMoney ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />} {showMoney ? 'Hide amounts' : 'Show amounts'}
+                    </button>
+                    <button type="button" onClick={load} disabled={loading}
+                        className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200">
+                        <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
+                    </button>
+                </div>
             </div>
 
             {/* Key numbers */}

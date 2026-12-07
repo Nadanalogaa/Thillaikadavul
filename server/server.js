@@ -5201,6 +5201,7 @@ Please review and approve this registration in the admin panel.`;
                     due_date: unpaidDue[0] || null,
                     bills: inv.map(i => ({
                         id: i.id,
+                        course_id: i.course_id != null ? Number(i.course_id) : null,
                         course_name: i.course_name,
                         amount: Number(i.amount || 0),
                         original_amount: i.original_amount != null ? Number(i.original_amount) : null,

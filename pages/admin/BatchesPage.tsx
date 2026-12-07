@@ -1,3 +1,4 @@
+import BatchFeesPanel from '../../components/admin/BatchFeesPanel';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import SelectedPills from '../../components/admin/SelectedPills';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -282,6 +283,9 @@ const BatchesPage: React.FC = () => {
                         onDeleted={() => { setBatches(prev => prev.filter(b => b.id !== openBatch.id)); setOpenId(null); }}
                     />
                 ))}
+                {!loading && openBatch && !editingInline && (
+                    <BatchFeesPanel batchId={openBatch.id} courseId={openBatch.courseId} studentIds={openBatch.studentIds} />
+                )}
             </AdminLayout>
         );
     }
