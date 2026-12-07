@@ -3244,7 +3244,7 @@ async function startServer() {
             const months = (await pool.query(`
                 WITH mm AS (
                   SELECT start::date AS start, (start + interval '1 month')::date AS next, to_char(start, 'FMMonth YYYY') AS period
-                  FROM generate_series(date_trunc('month', CURRENT_DATE) - interval '11 months', date_trunc('month', CURRENT_DATE), interval '1 month') AS start
+                  FROM generate_series(date_trunc('month', CURRENT_DATE) - interval '23 months', date_trunc('month', CURRENT_DATE), interval '1 month') AS start
                 ), stu AS (
                   SELECT id, COALESCE(date_of_joining, created_at::date) AS joined,
                          (COALESCE(is_deleted, false) OR lower(COALESCE(status, 'active')) NOT IN ('active', 'pending')) AS removed,
@@ -3261,6 +3261,9 @@ async function startServer() {
                   (SELECT count(*) FROM stu WHERE joined < mm.next AND NOT (removed AND changed < mm.next))::int AS active_students,
                   (SELECT ROUND(100.0 * SUM(CASE WHEN lower(a.status) IN ('present', 'late') THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0))
                      FROM attendance a JOIN class_sessions s ON s.id = a.session_id WHERE s.session_date >= mm.start AND s.session_date < mm.next)::int AS attendance_pct,
+                  (SELECT count(*) FILTER (WHERE lower(a.status) IN ('present', 'late'))
+                     FROM attendance a JOIN class_sessions s ON s.id = a.session_id WHERE s.session_date >= mm.start AND s.session_date < mm.next)::int AS attendance_present,
+                  (SELECT count(*) FROM attendance a JOIN class_sessions s ON s.id = a.session_id WHERE s.session_date >= mm.start AND s.session_date < mm.next)::int AS attendance_total,
                   (SELECT count(*) FROM class_sessions s WHERE s.marked_at IS NOT NULL AND s.session_date >= mm.start AND s.session_date < mm.next)::int AS classes_marked
                 FROM mm ORDER BY mm.start`)).rows
                 .map(r => ({ ...r, profit: Number(r.collected) - Number(r.expenses) }));
@@ -3288,7 +3291,18 @@ async function startServer() {
                   (SELECT count(*) FROM b WHERE b.teacher_id = u.id AND cardinality(b.sids) > 0)::int AS batches,
                   (SELECT count(DISTINCT x) FROM b, unnest(b.sids) x WHERE b.teacher_id = u.id)::int AS students,
                   COALESCE(per.classes_this, 0)::int AS classes_this, COALESCE(per.classes_last, 0)::int AS classes_last,
-                  att.att_this::int AS attendance_this, att.att_last::int AS attendance_last
+                  att.att_this::int AS attendance_this, att.att_last::int AS attendance_last,
+                  -- Month by month (24 months), so any month or year can be compared.
+                  COALESCE((SELECT json_agg(json_build_object('key', k.key, 'classes', k.classes, 'present', k.present, 'total', k.total))
+                    FROM (
+                      SELECT to_char(s2.session_date, 'YYYY-MM') AS key,
+                        count(DISTINCT s2.id) FILTER (WHERE s2.marked_at IS NOT NULL)::int AS classes,
+                        count(a2.id) FILTER (WHERE lower(a2.status) IN ('present', 'late'))::int AS present,
+                        count(a2.id)::int AS total
+                      FROM s s2 LEFT JOIN attendance a2 ON a2.session_id = s2.id
+                      WHERE s2.teacher_id = u.id AND s2.session_date >= date_trunc('month', CURRENT_DATE) - interval '23 months'
+                      GROUP BY 1
+                    ) k), '[]'::json) AS monthly
                 FROM users u LEFT JOIN per ON per.teacher_id = u.id LEFT JOIN att ON att.teacher_id = u.id
                 WHERE u.role = 'Teacher' AND COALESCE(u.is_deleted, false) = false AND lower(COALESCE(u.status, 'active')) = 'active'
                 ORDER BY 4 DESC, u.name`)).rows;

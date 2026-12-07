@@ -29,12 +29,17 @@ class OwnerHomeScreen extends StatefulWidget {
 
 class _Month {
   final String period;
+  final String key; // YYYY-MM
+  final int attPresent, attTotal;
   final double billed, collected, expenses, profit;
   final int newStudents, leftStudents, activeStudents, classesMarked;
   final int? attendance;
 
   _Month(Map m)
       : period = '${m['period']}',
+        key = '${m['key']}',
+        attPresent = _i(m['attendance_present']),
+        attTotal = _i(m['attendance_total']),
         billed = _d(m['billed']),
         collected = _d(m['collected']),
         expenses = _d(m['expenses']),
@@ -47,6 +52,52 @@ class _Month {
             m['attendance_pct'] == null ? null : _i(m['attendance_pct']);
 
   String get short => period.split(' ').first.substring(0, 3);
+}
+
+/// One month, or a whole year added up.
+class _Period {
+  final String id, label, short;
+  final List<String> keys;
+  const _Period(this.id, this.label, this.short, this.keys);
+}
+
+/// The figures for a period (same names as a month's, so the cards read both).
+class _Stats {
+  final double billed, collected, expenses, profit;
+  final int newStudents, leftStudents, activeStudents, classesMarked;
+  final int? attendance;
+  _Stats(List<_Month> rows)
+      : billed = rows.fold(0.0, (t, m) => t + m.billed),
+        collected = rows.fold(0.0, (t, m) => t + m.collected),
+        expenses = rows.fold(0.0, (t, m) => t + m.expenses),
+        profit = rows.fold(0.0, (t, m) => t + m.profit),
+        newStudents = rows.fold(0, (t, m) => t + m.newStudents),
+        leftStudents = rows.fold(0, (t, m) => t + m.leftStudents),
+        activeStudents = rows.isEmpty ? 0 : rows.last.activeStudents,
+        classesMarked = rows.fold(0, (t, m) => t + m.classesMarked),
+        attendance = _att(rows);
+
+  static int? _att(List<_Month> rows) {
+    final total = rows.fold(0, (t, m) => t + m.attTotal);
+    if (total > 0) {
+      return (rows.fold(0, (t, m) => t + m.attPresent) * 100 / total).round();
+    }
+    return rows.length == 1 ? rows.first.attendance : null;
+  }
+}
+
+/// A teacher's classes and students' attendance over a period.
+({int classes, int? attendance}) _teacherFor(Map t, List<String> keys) {
+  final rows = (t['monthly'] as List? ?? [])
+      .whereType<Map>()
+      .where((x) => keys.contains('${x['key']}'));
+  final classes = rows.fold(0, (a, x) => a + _i(x['classes']));
+  final present = rows.fold(0, (a, x) => a + _i(x['present']));
+  final total = rows.fold(0, (a, x) => a + _i(x['total']));
+  return (
+    classes: classes,
+    attendance: total > 0 ? (present * 100 / total).round() : null
+  );
 }
 
 double _d(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
@@ -85,9 +136,38 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
   Map _dues = {};
   String? _error;
   bool _loading = true;
-  bool _show = false;
-  int _sel = 0;
-  int _cmp = 0;
+  // Owners see the amounts straight away (the eye can still hide them).
+  bool _show = true;
+  // Opens on the current month; comparing is a choice.
+  bool _yearMode = false;
+  String? _selId;
+  bool _compareOn = false;
+  String? _cmpId;
+
+  List<_Period> get _periods {
+    if (!_yearMode) {
+      return [
+        for (final m in _months.reversed)
+          _Period(m.key, m.period, m.short, [m.key])
+      ];
+    }
+    final years = _months.map((m) => m.key.substring(0, 4)).toSet().toList()
+      ..sort((a, b) => b.compareTo(a));
+    return [
+      for (final y in years)
+        _Period(y, y, y, [
+          for (final m in _months)
+            if (m.key.startsWith(y)) m.key
+        ])
+    ];
+  }
+
+  _Stats _statsFor(_Period p) =>
+      _Stats(_months.where((m) => p.keys.contains(m.key)).toList());
+
+  /// The latest twelve months, for the charts and the table.
+  List<_Month> get _chart =>
+      _months.length <= 12 ? _months : _months.sublist(_months.length - 12);
 
   @override
   void initState() {
@@ -121,8 +201,6 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
             .toList();
         _courses = (d['courses'] as List? ?? []).whereType<Map>().toList();
         _dues = d['dues'] is Map ? d['dues'] as Map : {};
-        _sel = math.max(0, months.length - 1);
-        _cmp = math.max(0, months.length - 2);
         _loading = false;
         _error = null;
       });
@@ -277,30 +355,37 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
       double Function(_Month)? b,
       required Color ca,
       Color? cb,
+      List<String> selKeys = const [],
       bool labels = false}) {
+    final rows = _chart;
     final maxV = math.max(
         1.0,
-        _months.fold<double>(
+        rows.fold<double>(
             0, (m, x) => math.max(m, math.max(a(x), b?.call(x) ?? 0))));
     return SizedBox(
       height: 150,
       child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-        for (var i = 0; i < _months.length; i++)
+        for (var i = 0; i < rows.length; i++)
           Expanded(
             child: GestureDetector(
-              onTap: () => setState(() => _sel = i),
+              // Tapping a bar opens that month.
+              onTap: () => setState(() {
+                _yearMode = false;
+                _selId = rows[i].key;
+                _cmpId = null;
+              }),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 1.5),
                 decoration: BoxDecoration(
-                  color: i == _sel
+                  color: selKeys.contains(rows[i].key)
                       ? AppColors.primary.withValues(alpha: 0.06)
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child:
                     Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-                  if (labels && a(_months[i]) > 0)
-                    Text('${a(_months[i]).round()}',
+                  if (labels && a(rows[i]) > 0)
+                    Text('${a(rows[i]).round()}',
                         style: const TextStyle(
                             fontSize: 8.5,
                             fontWeight: FontWeight.w600,
@@ -309,20 +394,21 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                     child: Row(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Expanded(child: _bar(a(_months[i]) / maxV, ca)),
+                          Expanded(child: _bar(a(rows[i]) / maxV, ca)),
                           if (b != null) ...[
                             const SizedBox(width: 1),
-                            Expanded(child: _bar(b(_months[i]) / maxV, cb!))
+                            Expanded(child: _bar(b(rows[i]) / maxV, cb!))
                           ],
                         ]),
                   ),
                   const SizedBox(height: 4),
-                  Text(_months[i].short,
+                  Text(rows[i].short,
                       style: TextStyle(
                           fontSize: 9,
-                          fontWeight:
-                              i == _sel ? FontWeight.w700 : FontWeight.w400,
-                          color: i == _sel
+                          fontWeight: selKeys.contains(rows[i].key)
+                              ? FontWeight.w700
+                              : FontWeight.w400,
+                          color: selKeys.contains(rows[i].key)
                               ? AppColors.primary
                               : AppColors.textSecondary)),
                 ]),
@@ -346,23 +432,52 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         ),
       );
 
-  Widget _monthPicker(int value, ValueChanged<int> onChanged) => Container(
+  Widget _periodPicker(
+          String value, List<_Period> items, ValueChanged<String> onChanged) =>
+      Container(
         padding: const EdgeInsets.only(left: 12, right: 4),
         decoration: BoxDecoration(
             color: Colors.white.withValues(alpha: 0.16),
             borderRadius: BorderRadius.circular(10)),
         child: DropdownButtonHideUnderline(
-          child: DropdownButton<int>(
+          child: DropdownButton<String>(
             value: value,
             dropdownColor: AppColors.primary,
             iconEnabledColor: Colors.white,
+            menuMaxHeight: 360,
             style: const TextStyle(
                 color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
             items: [
-              for (var i = 0; i < _months.length; i++)
-                DropdownMenuItem(value: i, child: Text(_months[i].period))
+              for (final p in items)
+                DropdownMenuItem(value: p.id, child: Text(p.label))
             ],
             onChanged: (v) => v == null ? null : onChanged(v),
+          ),
+        ),
+      );
+
+  /// A white pill in the header (Month / Year / Compare / quick picks).
+  Widget _pill(String text, bool on, VoidCallback onTap, {IconData? icon}) =>
+      Material(
+        color: on ? Colors.white : Colors.white.withValues(alpha: 0.14),
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (icon != null) ...[
+                Icon(icon,
+                    size: 15, color: on ? AppColors.primary : Colors.white),
+                const SizedBox(width: 4),
+              ],
+              Text(text,
+                  style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: on ? AppColors.primary : Colors.white)),
+            ]),
           ),
         ),
       );
@@ -378,8 +493,32 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         : hour < 17
             ? 'Good afternoon'
             : 'Good evening';
-    final m = _months.isEmpty ? null : _months[_sel];
-    final c = _months.isEmpty ? null : _months[_cmp];
+    final periods = _periods;
+    final selP = periods.isEmpty
+        ? null
+        : periods.firstWhere((p) => p.id == _selId,
+            orElse: () => periods.first);
+    _Period? cmpP;
+    if (_compareOn && selP != null && periods.length > 1) {
+      final others = periods.where((p) => p.id != selP.id).toList();
+      final idx = periods.indexOf(selP);
+      final older = idx + 1 < periods.length ? periods[idx + 1] : others.first;
+      cmpP = others.firstWhere((p) => p.id == _cmpId, orElse: () => older);
+    }
+    // Same month a year earlier (month mode only, when it's in the data).
+    _Period? lastYear;
+    if (!_yearMode && selP != null) {
+      final y = int.tryParse(selP.id.substring(0, 4));
+      if (y != null) {
+        final id = '${y - 1}${selP.id.substring(4)}';
+        for (final p in periods) {
+          if (p.id == id) lastYear = p;
+        }
+      }
+    }
+    final idx = selP == null ? -1 : periods.indexOf(selP);
+    final previous =
+        idx >= 0 && idx + 1 < periods.length ? periods[idx + 1] : null;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -449,18 +588,74 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                             color: Colors.white,
                             fontSize: 22,
                             fontWeight: FontWeight.w700)),
-                    if (_months.length > 1) ...[
+                    if (selP != null) ...[
                       const SizedBox(height: 12),
                       Wrap(
                           crossAxisAlignment: WrapCrossAlignment.center,
                           spacing: 8,
-                          runSpacing: 6,
+                          runSpacing: 8,
                           children: [
-                            _monthPicker(_sel, (v) => setState(() => _sel = v)),
-                            const Text('vs',
-                                style: TextStyle(color: Colors.white70)),
-                            _monthPicker(_cmp, (v) => setState(() => _cmp = v)),
+                            _pill(
+                                'Month',
+                                !_yearMode,
+                                () => setState(() {
+                                      _yearMode = false;
+                                      _selId = null;
+                                      _cmpId = null;
+                                    })),
+                            _pill(
+                                'Year',
+                                _yearMode,
+                                () => setState(() {
+                                      _yearMode = true;
+                                      _selId = null;
+                                      _cmpId = null;
+                                    })),
+                            _periodPicker(
+                                selP.id,
+                                periods,
+                                (v) => setState(() {
+                                      _selId = v;
+                                      _cmpId = null;
+                                    })),
+                            if (periods.length > 1)
+                              _pill(
+                                  _compareOn ? 'Comparing' : 'Compare',
+                                  _compareOn,
+                                  () =>
+                                      setState(() => _compareOn = !_compareOn),
+                                  icon: Icons.compare_arrows),
                           ]),
+                      if (cmpP != null) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              const Text('with',
+                                  style: TextStyle(color: Colors.white70)),
+                              _periodPicker(
+                                  cmpP.id,
+                                  periods
+                                      .where((p) => p.id != selP.id)
+                                      .toList(),
+                                  (v) => setState(() => _cmpId = v)),
+                              if (previous != null)
+                                _pill(
+                                    _yearMode
+                                        ? 'Previous year'
+                                        : 'Previous month',
+                                    cmpP.id == previous.id,
+                                    () => setState(() => _cmpId = previous.id)),
+                              if (lastYear != null)
+                                _pill(
+                                    'Same month last year',
+                                    cmpP.id == lastYear.id,
+                                    () =>
+                                        setState(() => _cmpId = lastYear!.id)),
+                            ]),
+                      ],
                     ],
                   ]),
             ),
@@ -476,9 +671,9 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                           child: Center(
                               child:
                                   Text(_error!, textAlign: TextAlign.center)))
-                      : m == null || c == null
+                      : selP == null
                           ? const SizedBox()
-                          : _body(m, c),
+                          : _body(selP, cmpP),
             ),
           ],
         ),
@@ -486,17 +681,33 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
     );
   }
 
-  Widget _body(_Month m, _Month c) {
-    final vs = 'vs ${c.short}';
+  Widget _body(_Period p, _Period? cp) {
+    final m = _statsFor(p);
+    final c = cp == null ? null : _statsFor(cp);
+    Widget hint(String t) => Text(t,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 11, color: AppColors.textSecondary));
+    // A change badge when comparing; otherwise a short note.
+    Widget ch(num Function(_Stats) f, String note,
+            {bool upIsBad = false, bool asCount = false}) =>
+        c == null
+            ? hint(note)
+            : _change(f(m), f(c), upIsBad: upIsBad, asCount: asCount);
+    final inP = _yearMode ? 'in ${p.label}' : 'this month';
     final kpis = [
       _kpi(Icons.currency_rupee, AppColors.success, 'Money received',
-          _money(m.collected), _change(m.collected, c.collected)),
+          _money(m.collected), ch((s) => s.collected, 'payments $inP')),
       _kpi(Icons.receipt_long_outlined, AppColors.primary, 'Fees billed',
-          _money(m.billed), _change(m.billed, c.billed)),
-      _kpi(Icons.account_balance_wallet_outlined, AppColors.warning, 'Expenses',
-          _money(m.expenses), _change(m.expenses, c.expenses, upIsBad: true)),
+          _money(m.billed), ch((s) => s.billed, 'monthly bills $inP')),
+      _kpi(
+          Icons.account_balance_wallet_outlined,
+          AppColors.warning,
+          'Expenses',
+          _money(m.expenses),
+          ch((s) => s.expenses, 'spent $inP', upIsBad: true)),
       _kpi(Icons.trending_up, const Color(0xFF0284C7), 'Profit',
-          _money(m.profit), _change(m.profit, c.profit)),
+          _money(m.profit), ch((s) => s.profit, 'received − expenses')),
       _kpi(
           Icons.people_outline,
           const Color(0xFF7C3AED),
@@ -504,7 +715,9 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
           Text('${m.activeStudents}',
               style:
                   const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-          _change(m.activeStudents, c.activeStudents, asCount: true)),
+          ch((s) => s.activeStudents,
+              _yearMode ? 'at the end of ${p.label}' : 'at month end',
+              asCount: true)),
       _kpi(
           Icons.person_add_alt,
           AppColors.success,
@@ -512,7 +725,7 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
           Text('${m.newStudents}',
               style:
                   const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-          _change(m.newStudents, c.newStudents, asCount: true)),
+          ch((s) => s.newStudents, 'joined $inP', asCount: true)),
       _kpi(
           Icons.person_remove_outlined,
           AppColors.error,
@@ -520,8 +733,7 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
           Text('${m.leftStudents}',
               style:
                   const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-          _change(m.leftStudents, c.leftStudents,
-              upIsBad: true, asCount: true)),
+          ch((s) => s.leftStudents, 'left $inP', upIsBad: true, asCount: true)),
       _kpi(
           Icons.fact_check_outlined,
           const Color(0xFF0D9488),
@@ -529,11 +741,9 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
           Text(m.attendance == null ? '—' : '${m.attendance}%',
               style:
                   const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-          m.attendance != null && c.attendance != null
+          c != null && m.attendance != null && c.attendance != null
               ? _change(m.attendance!, c.attendance!, asCount: true)
-              : Text('${m.classesMarked} classes marked',
-                  style: const TextStyle(
-                      fontSize: 11, color: AppColors.textSecondary))),
+              : hint('${m.classesMarked} classes marked')),
     ];
     final maxCourse = math.max(
         1, _courses.fold<int>(0, (a, x) => math.max(a, _i(x['students']))));
@@ -541,7 +751,7 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Padding(
         padding: const EdgeInsets.only(left: 4, bottom: 8),
-        child: Text('${m.period} · $vs',
+        child: Text(cp == null ? p.label : '${p.label} · vs ${cp.label}',
             style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -569,7 +779,8 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
               a: (x) => x.collected,
               b: (x) => x.expenses,
               ca: AppColors.success,
-              cb: AppColors.warning),
+              cb: AppColors.warning,
+              selKeys: p.keys),
         ]),
       ),
       _card(
@@ -577,18 +788,21 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         child: _bars(
             a: (x) => x.activeStudents.toDouble(),
             ca: const Color(0xFF7C3AED),
+            selKeys: p.keys,
             labels: true),
       ),
       _card(
         title: 'Month by month',
         child: Column(children: [
-          for (final x in _months.reversed.take(6))
+          for (final x in _chart.reversed.take(6))
             Container(
               padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
               decoration: BoxDecoration(
-                color: x.period == m.period
-                    ? AppColors.primary.withValues(alpha: 0.05)
-                    : null,
+                color: p.keys.contains(x.key)
+                    ? AppColors.primary.withValues(alpha: 0.07)
+                    : cp != null && cp.keys.contains(x.key)
+                        ? AppColors.divider.withValues(alpha: 0.5)
+                        : null,
                 border:
                     const Border(bottom: BorderSide(color: AppColors.divider)),
               ),
@@ -666,59 +880,67 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         ]),
       ),
       _card(
-        title: 'Teachers this month',
-        action: const Text('vs last month',
-            style: TextStyle(fontSize: 11, color: AppColors.textSecondary)),
+        title: 'Teachers · ${p.label}',
+        action: cp == null
+            ? null
+            : Text('vs ${cp.short}',
+                style: const TextStyle(
+                    fontSize: 11, color: AppColors.textSecondary)),
         child: Column(children: [
           for (final t in _teachers)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: Row(children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor:
-                      AppColors.teacherAccent.withValues(alpha: 0.12),
-                  child: Text(
-                      '${t['name']}'.trim().isEmpty
-                          ? '?'
-                          : '${t['name']}'.trim()[0].toUpperCase(),
-                      style: const TextStyle(
-                          color: AppColors.teacherAccent,
-                          fontWeight: FontWeight.w700)),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('${t['name']}',
-                            style:
-                                const TextStyle(fontWeight: FontWeight.w600)),
-                        Text(
-                            '${_i(t['batches'])} ${_i(t['batches']) == 1 ? 'batch' : 'batches'} · ${_i(t['students'])} students',
-                            style: const TextStyle(
-                                fontSize: 11.5,
-                                color: AppColors.textSecondary)),
-                      ]),
-                ),
-                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text('${_i(t['classes_this'])} classes ',
+            Builder(builder: (_) {
+              final now = _teacherFor(t, p.keys);
+              final then = cp == null ? null : _teacherFor(t, cp.keys);
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(children: [
+                  CircleAvatar(
+                    radius: 18,
+                    backgroundColor:
+                        AppColors.teacherAccent.withValues(alpha: 0.12),
+                    child: Text(
+                        '${t['name']}'.trim().isEmpty
+                            ? '?'
+                            : '${t['name']}'.trim()[0].toUpperCase(),
                         style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w600)),
-                    _change(_i(t['classes_this']), _i(t['classes_last']),
-                        asCount: true),
+                            color: AppColors.teacherAccent,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${t['name']}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600)),
+                          Text(
+                              '${_i(t['batches'])} ${_i(t['batches']) == 1 ? 'batch' : 'batches'} · ${_i(t['students'])} students',
+                              style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.textSecondary)),
+                        ]),
+                  ),
+                  Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      Text('${now.classes} ${now.classes == 1 ? 'class' : 'classes'} ',
+                          style: const TextStyle(
+                              fontSize: 12, fontWeight: FontWeight.w600)),
+                      if (then != null)
+                        _change(now.classes, then.classes, asCount: true),
+                    ]),
+                    const SizedBox(height: 3),
+                    Text(
+                        now.attendance == null
+                            ? 'attendance —'
+                            : 'attendance ${now.attendance}%'
+                                '${then?.attendance == null ? '' : ' (was ${then!.attendance}%)'}',
+                        style: const TextStyle(
+                            fontSize: 11.5, color: AppColors.textSecondary)),
                   ]),
-                  const SizedBox(height: 3),
-                  Text(
-                      t['attendance_this'] == null
-                          ? 'attendance —'
-                          : 'attendance ${_i(t['attendance_this'])}%',
-                      style: const TextStyle(
-                          fontSize: 11.5, color: AppColors.textSecondary)),
                 ]),
-              ]),
-            ),
+              );
+            }),
         ]),
       ),
       _card(

@@ -13,8 +13,35 @@ import { EyeToggle, HiddenAmount } from './HiddenAmount';
 export interface OwnerMonth {
     period: string; key: string; billed: number; collected: number; expenses: number; profit: number;
     new_students: number; left_students: number; active_students: number; attendance_pct: number | null; classes_marked: number;
+    attendance_present?: number; attendance_total?: number;
 }
-interface OwnerTeacher { id: number; name: string; batches: number; students: number; classes_this: number; classes_last: number; attendance_this: number | null; attendance_last: number | null }
+interface OwnerTeacher {
+    id: number; name: string; batches: number; students: number; classes_this: number; classes_last: number; attendance_this: number | null; attendance_last: number | null;
+    monthly?: { key: string; classes: number; present: number; total: number }[];
+}
+
+/** One month, or a whole year added up. */
+interface Period { id: string; label: string; short: string; keys: string[] }
+interface Stats { collected: number; billed: number; expenses: number; profit: number; new_students: number; left_students: number; active_students: number; attendance_pct: number | null; classes_marked: number }
+
+const statsFor = (months: OwnerMonth[], keys: string[]): Stats => {
+    const rows = months.filter(m => keys.includes(m.key));
+    const sum = (f: (m: OwnerMonth) => number) => rows.reduce((t, m) => t + (Number(f(m)) || 0), 0);
+    const present = sum(m => m.attendance_present ?? 0); const total = sum(m => m.attendance_total ?? 0);
+    const last = rows[rows.length - 1];
+    return {
+        collected: sum(m => m.collected), billed: sum(m => m.billed), expenses: sum(m => m.expenses), profit: sum(m => m.profit),
+        new_students: sum(m => m.new_students), left_students: sum(m => m.left_students), active_students: last?.active_students ?? 0,
+        attendance_pct: total ? Math.round((present / total) * 100) : rows.length === 1 ? rows[0].attendance_pct : null,
+        classes_marked: sum(m => m.classes_marked),
+    };
+};
+const teacherFor = (t: OwnerTeacher, keys: string[]) => {
+    const rows = (t.monthly || []).filter(x => keys.includes(x.key));
+    const classes = rows.reduce((a, x) => a + x.classes, 0);
+    const present = rows.reduce((a, x) => a + x.present, 0); const total = rows.reduce((a, x) => a + x.total, 0);
+    return { classes, attendance: total ? Math.round((present / total) * 100) : null };
+};
 interface OwnerData { months: OwnerMonth[]; teachers: OwnerTeacher[]; courses: { name: string; students: number }[]; dues: { outstanding: number; students: number; overdue: number } }
 
 const inr = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
@@ -65,32 +92,54 @@ const Kpi: React.FC<{ icon: React.ElementType; label: string; tint: string; valu
 const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: () => void }> = ({ name, onFullAdmin, onSignOut }) => {
     const [data, setData] = useState<OwnerData | null>(null);
     const [error, setError] = useState('');
-    const [show, setShow] = useState(false);
-    const [sel, setSel] = useState(11);
-    const [cmp, setCmp] = useState(10);
+    // Owners see the amounts straight away (the eye can still hide them).
+    const [show, setShow] = useState(true);
+    // Opens on the current month; comparing is a choice.
+    const [mode, setMode] = useState<'month' | 'year'>('month');
+    const [selId, setSelId] = useState('');
+    const [compareOn, setCompareOn] = useState(false);
+    const [cmpId, setCmpId] = useState('');
 
     useEffect(() => {
         fetch('/api/owner/overview', { credentials: 'include' })
             .then(async r => { const b = await r.json().catch(() => ({})); if (!r.ok) throw new Error(b.message || 'Could not load'); return b; })
-            .then((d: OwnerData) => { setData(d); setSel(d.months.length - 1); setCmp(Math.max(0, d.months.length - 2)); })
+            .then((d: OwnerData) => setData(d))
             .catch(e => setError(e.message));
     }, []);
 
-    const months = data?.months || [];
-    const m = months[sel]; const c = months[cmp];
+    const allMonths = data?.months || [];
+    // Charts and the table show the latest twelve months.
+    const months = allMonths.slice(-12);
+    const periods: Period[] = useMemo(() => {
+        if (mode === 'month') return [...allMonths].reverse().map(x => ({ id: x.key, label: x.period, short: monthShort(x.period), keys: [x.key] }));
+        const years = [...new Set(allMonths.map(x => x.key.slice(0, 4)))].sort().reverse();
+        return years.map(y => ({ id: y, label: y, short: y, keys: allMonths.filter(x => x.key.startsWith(y)).map(x => x.key) }));
+    }, [allMonths, mode]);
+    const selP = periods.find(p => p.id === selId) || periods[0];
+    const selIdx = selP ? periods.indexOf(selP) : 0;
+    const cmpP = compareOn ? (periods.find(p => p.id === cmpId && p.id !== selP?.id) || periods[selIdx + 1]) : undefined;
+    const m = selP ? statsFor(allMonths, selP.keys) : undefined;
+    const c = cmpP ? statsFor(allMonths, cmpP.keys) : undefined;
+    const sel = months.findIndex(x => mode === 'month' && x.key === selP?.id);
+    const sameMonthLastYear = mode === 'month' && selP ? periods.find(p => p.id === `${Number(selP.id.slice(0, 4)) - 1}${selP.id.slice(4)}`) : undefined;
+    const pickMode = (next: 'month' | 'year') => { setMode(next); setSelId(''); setCmpId(''); };
     const money = (n: number, short = false) => <HiddenAmount show={show}>{short ? shortInr(n) : inr(n)}</HiddenAmount>;
-    const maxMoney = useMemo(() => Math.max(1, ...months.map(x => Math.max(x.collected, x.expenses, x.billed))), [months]);
+    const maxMoney = useMemo(() => Math.max(1, ...months.map(x => Math.max(x.collected, x.expenses))), [months]);
     const maxStudents = useMemo(() => Math.max(1, ...months.map(x => x.active_students)), [months]);
     const maxCourse = Math.max(1, ...(data?.courses || []).map(x => x.students));
     const hour = new Date().getHours();
     const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
-    const MonthSelect: React.FC<{ value: number; onChange: (i: number) => void }> = ({ value, onChange }) => (
-        <select value={value} onChange={e => onChange(Number(e.target.value))}
+    const PeriodSelect: React.FC<{ value?: string; onChange: (id: string) => void; exclude?: string }> = ({ value, onChange, exclude }) => (
+        <select value={value} onChange={e => onChange(e.target.value)}
             className="rounded-lg border border-gray-300 bg-white py-1.5 pl-3 pr-8 text-sm font-medium text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100">
-            {months.map((x, i) => <option key={x.key} value={i}>{x.period}</option>)}
+            {periods.filter(p => p.id !== exclude).map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
         </select>
     );
+    const chip = (active: boolean) => `rounded-full px-3 py-1 text-xs font-medium transition ${active ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-200 dark:ring-gray-700'}`;
+    const vs = cmpP ? `vs ${cmpP.short}` : undefined;
+    const ch = (now: number, then: number | undefined, o: { upIsBad?: boolean; asCount?: boolean } = {}) =>
+        compareOn && then !== undefined ? <Change now={now} then={then} {...o} /> : null;
 
     return (
         <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
@@ -119,29 +168,51 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                         <p className="text-sm text-gray-500 dark:text-gray-400">{new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
                         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{greeting}{name ? `, ${name.split(' ')[0]}` : ''}</h1>
                     </div>
-                    {months.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-2 text-sm text-gray-600 dark:text-gray-300">
-                            <span>Showing</span><MonthSelect value={sel} onChange={setSel} />
-                            <span>compared with</span><MonthSelect value={cmp} onChange={setCmp} />
-                        </div>
-                    )}
                 </div>
+
+                {selP && (
+                    <div className="flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-3 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-gray-700 dark:bg-gray-800">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-700">
+                                {(['month', 'year'] as const).map(k => (
+                                    <button key={k} type="button" onClick={() => pickMode(k)}
+                                        className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${mode === k ? 'bg-white text-indigo-700 shadow-sm dark:bg-gray-900 dark:text-indigo-300' : 'text-gray-600 dark:text-gray-300'}`}>
+                                        {k === 'month' ? 'Month' : 'Year'}
+                                    </button>
+                                ))}
+                            </div>
+                            <PeriodSelect value={selP.id} onChange={setSelId} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <button type="button" onClick={() => setCompareOn(v => !v)} className={chip(compareOn)}>{compareOn ? 'Comparing' : 'Compare'}</button>
+                            {compareOn && (
+                                <>
+                                    <span className="text-sm text-gray-500">with</span>
+                                    <PeriodSelect value={cmpP?.id} onChange={setCmpId} exclude={selP.id} />
+                                    {periods[selIdx + 1] && <button type="button" onClick={() => setCmpId(periods[selIdx + 1].id)} className={chip(cmpP?.id === periods[selIdx + 1].id)}>{mode === 'month' ? 'Previous month' : 'Previous year'}</button>}
+                                    {sameMonthLastYear && <button type="button" onClick={() => setCmpId(sameMonthLastYear.id)} className={chip(cmpP?.id === sameMonthLastYear.id)}>Same month last year</button>}
+                                </>
+                            )}
+                        </div>
+                    </div>
+                )}
 
                 {error && <div className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</div>}
                 {!data && !error && <div className="py-20 text-center text-sm text-gray-500">Loading…</div>}
 
-                {m && c && data && (
+                {m && selP && data && (
                     <>
                         {/* At a glance */}
                         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                            <Kpi icon={IndianRupee} label="Money received" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={money(m.collected)} change={<Change now={m.collected} then={c.collected} />} sub={`vs ${monthShort(c.period)}`} />
-                            <Kpi icon={Receipt} label="Fees billed" tint="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300" value={money(m.billed)} change={<Change now={m.billed} then={c.billed} />} sub={m.billed ? `${Math.round((m.collected / m.billed) * 100)}% received` : undefined} />
-                            <Kpi icon={Wallet} label="Expenses" tint="bg-amber-50 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300" value={money(m.expenses)} change={<Change now={m.expenses} then={c.expenses} upIsBad />} sub={`vs ${monthShort(c.period)}`} />
-                            <Kpi icon={TrendingUp} label="Profit" tint="bg-sky-50 text-sky-600 dark:bg-sky-900/40 dark:text-sky-300" value={money(m.profit)} change={<Change now={m.profit} then={c.profit} />} sub="received − expenses" />
-                            <Kpi icon={Users} label="Active students" tint="bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300" value={m.active_students} change={<Change now={m.active_students} then={c.active_students} asCount />} sub={`vs ${monthShort(c.period)}`} />
-                            <Kpi icon={UserPlus} label="New students" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={m.new_students} change={<Change now={m.new_students} then={c.new_students} asCount />} sub={`vs ${monthShort(c.period)}`} />
-                            <Kpi icon={UserMinus} label="Students left" tint="bg-red-50 text-red-600 dark:bg-red-900/40 dark:text-red-300" value={m.left_students} change={<Change now={m.left_students} then={c.left_students} upIsBad asCount />} sub={`vs ${monthShort(c.period)}`} />
-                            <Kpi icon={CalendarCheck} label="Attendance" tint="bg-teal-50 text-teal-600 dark:bg-teal-900/40 dark:text-teal-300" value={m.attendance_pct == null ? '—' : `${m.attendance_pct}%`} change={m.attendance_pct != null && c.attendance_pct != null ? <Change now={m.attendance_pct} then={c.attendance_pct} asCount /> : <span className="text-xs text-gray-400">{m.classes_marked} classes marked</span>} />
+                            <Kpi icon={IndianRupee} label="Money received" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={money(m.collected)} change={ch(m.collected, c?.collected)} sub={vs || selP.label} />
+                            <Kpi icon={Receipt} label="Fees billed" tint="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300" value={money(m.billed)} change={ch(m.billed, c?.billed)} sub={vs || (m.billed ? `${Math.round((m.collected / m.billed) * 100)}% received` : selP.label)} />
+                            <Kpi icon={Wallet} label="Expenses" tint="bg-amber-50 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300" value={money(m.expenses)} change={ch(m.expenses, c?.expenses, { upIsBad: true })} sub={vs || selP.label} />
+                            <Kpi icon={TrendingUp} label="Profit" tint="bg-sky-50 text-sky-600 dark:bg-sky-900/40 dark:text-sky-300" value={money(m.profit)} change={ch(m.profit, c?.profit)} sub={vs || 'received − expenses'} />
+                            <Kpi icon={Users} label="Active students" tint="bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300" value={m.active_students} change={ch(m.active_students, c?.active_students, { asCount: true })} sub={vs || (mode === 'year' ? 'at the end of the year' : 'this month')} />
+                            <Kpi icon={UserPlus} label="New students" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={m.new_students} change={ch(m.new_students, c?.new_students, { asCount: true })} sub={vs || 'joined'} />
+                            <Kpi icon={UserMinus} label="Students left" tint="bg-red-50 text-red-600 dark:bg-red-900/40 dark:text-red-300" value={m.left_students} change={ch(m.left_students, c?.left_students, { upIsBad: true, asCount: true })} sub={vs || 'removed or inactive'} />
+                            <Kpi icon={CalendarCheck} label="Attendance" tint="bg-teal-50 text-teal-600 dark:bg-teal-900/40 dark:text-teal-300" value={m.attendance_pct == null ? '—' : `${m.attendance_pct}%`}
+                                change={m.attendance_pct != null && c?.attendance_pct != null ? ch(m.attendance_pct, c.attendance_pct, { asCount: true }) : null} sub={vs && m.attendance_pct != null && c?.attendance_pct != null ? vs : `${m.classes_marked} classes marked`} />
                         </div>
 
                         {/* Charts */}
@@ -149,7 +220,7 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                             <Card title="Money, last 12 months" action={<div className="flex gap-3 text-xs text-gray-500"><span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-emerald-500" />Received</span><span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-amber-400" />Expenses</span></div>}>
                                 <div className="flex h-44 items-end gap-1.5">
                                     {months.map((x, i) => (
-                                        <button key={x.key} type="button" onClick={() => setSel(i)} title={show ? `${x.period}: received ${inr(x.collected)}, expenses ${inr(x.expenses)}` : x.period}
+                                        <button key={x.key} type="button" onClick={() => { setMode('month'); setSelId(x.key); }} title={show ? `${x.period}: received ${inr(x.collected)}, expenses ${inr(x.expenses)}` : x.period}
                                             className={`group flex h-full flex-1 flex-col justify-end rounded-md px-0.5 ${i === sel ? 'bg-indigo-50 dark:bg-indigo-900/30' : ''}`}>
                                             <div className="flex h-full items-end justify-center gap-0.5">
                                                 <div className="w-1/2 rounded-t bg-emerald-500 transition-all group-hover:bg-emerald-600" style={{ height: `${(x.collected / maxMoney) * 100}%`, minHeight: x.collected ? 3 : 0 }} />
@@ -163,7 +234,7 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                             <Card title="Students, last 12 months" action={<div className="flex gap-3 text-xs text-gray-500"><span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-sm bg-violet-500" />Active</span><span className="flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-emerald-500" />New</span></div>}>
                                 <div className="flex h-44 items-end gap-1.5">
                                     {months.map((x, i) => (
-                                        <button key={x.key} type="button" onClick={() => setSel(i)} title={`${x.period}: ${x.active_students} active, ${x.new_students} new, ${x.left_students} left`}
+                                        <button key={x.key} type="button" onClick={() => { setMode('month'); setSelId(x.key); }} title={`${x.period}: ${x.active_students} active, ${x.new_students} new, ${x.left_students} left`}
                                             className={`flex h-full flex-1 flex-col justify-end rounded-md px-0.5 ${i === sel ? 'bg-indigo-50 dark:bg-indigo-900/30' : ''}`}>
                                             <span className="mb-0.5 text-center text-[10px] font-semibold text-gray-600 dark:text-gray-300">{x.active_students || ''}</span>
                                             <div className="relative mx-auto w-3/4 rounded-t bg-violet-500" style={{ height: `${(x.active_students / maxStudents) * 85}%`, minHeight: x.active_students ? 3 : 0 }}>
@@ -185,7 +256,7 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                                     </thead>
                                     <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                                         {[...months].reverse().slice(0, 6).map(x => (
-                                            <tr key={x.key} className={x.key === m.key ? 'bg-indigo-50/60 dark:bg-indigo-900/20' : x.key === c.key ? 'bg-gray-50 dark:bg-gray-700/30' : ''}>
+                                            <tr key={x.key} className={selP.keys.includes(x.key) ? 'bg-indigo-50/60 dark:bg-indigo-900/20' : cmpP?.keys.includes(x.key) ? 'bg-gray-50 dark:bg-gray-700/30' : ''}>
                                                 <td className="whitespace-nowrap px-2 py-2 font-medium text-gray-900 dark:text-white">{x.period}</td>
                                                 <td className="px-2 py-2">{money(x.collected, true)}</td>
                                                 <td className="px-2 py-2">{money(x.billed, true)}</td>
@@ -204,9 +275,9 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
 
                         <div className="grid gap-5 lg:grid-cols-3">
                             {/* Teachers */}
-                            <Card title="Teachers this month" className="lg:col-span-2" action={<span className="text-xs text-gray-400">vs last month</span>}>
+                            <Card title={`Teachers · ${selP.label}`} className="lg:col-span-2" action={vs ? <span className="text-xs text-gray-400">{vs}</span> : undefined}>
                                 <div className="grid gap-3 sm:grid-cols-2">
-                                    {data.teachers.filter(t => t.batches > 0).map(t => (
+                                    {data.teachers.filter(t => t.batches > 0).map(t => { const tn = teacherFor(t, selP.keys); const tc = cmpP ? teacherFor(t, cmpP.keys) : undefined; return (
                                         <div key={t.id} className="rounded-xl border border-gray-100 p-3 dark:border-gray-700">
                                             <div className="flex items-center gap-3">
                                                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-teal-50 text-sm font-bold text-teal-700 dark:bg-teal-900/40 dark:text-teal-300">{t.name.trim()[0]?.toUpperCase()}</span>
@@ -218,15 +289,15 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                                             <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                                                 <div className="rounded-lg bg-gray-50 p-2 dark:bg-gray-700/40">
                                                     <p className="text-gray-500">Classes marked</p>
-                                                    <p className="mt-0.5 flex items-center gap-1.5 text-base font-bold text-gray-900 dark:text-white">{t.classes_this}<Change now={t.classes_this} then={t.classes_last} asCount /></p>
+                                                    <p className="mt-0.5 flex items-center gap-1.5 text-base font-bold text-gray-900 dark:text-white">{tn.classes}{ch(tn.classes, tc?.classes, { asCount: true })}</p>
                                                 </div>
                                                 <div className="rounded-lg bg-gray-50 p-2 dark:bg-gray-700/40">
                                                     <p className="text-gray-500">Students attending</p>
-                                                    <p className="mt-0.5 flex items-center gap-1.5 text-base font-bold text-gray-900 dark:text-white">{t.attendance_this == null ? '—' : `${t.attendance_this}%`}{t.attendance_this != null && t.attendance_last != null && <Change now={t.attendance_this} then={t.attendance_last} asCount />}</p>
+                                                    <p className="mt-0.5 flex items-center gap-1.5 text-base font-bold text-gray-900 dark:text-white">{tn.attendance == null ? '—' : `${tn.attendance}%`}{tn.attendance != null && tc?.attendance != null && ch(tn.attendance, tc.attendance, { asCount: true })}</p>
                                                 </div>
                                             </div>
                                         </div>
-                                    ))}
+                                    ); })}
                                 </div>
                             </Card>
 
