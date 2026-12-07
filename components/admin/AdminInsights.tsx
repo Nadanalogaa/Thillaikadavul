@@ -2,9 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
     AlertTriangle, BookOpen, CalendarCheck, CalendarX, Cake, ChevronRight, ClipboardList, GraduationCap,
-    IndianRupee, Layers, MessageSquare, Receipt, RefreshCw, CalendarClock, CalendarDays, UserPlus, Users, UserX, Image as ImageIcon, Eye, EyeOff,
+    IndianRupee, Layers, MessageSquare, Receipt, RefreshCw, CalendarClock, CalendarDays, UserPlus, Users, UserX, Image as ImageIcon,
 } from 'lucide-react';
 import Modal from '../Modal';
+import { EyeToggle, HiddenAmount } from './HiddenAmount';
 import { placeStudent } from '../../services/batchAdminApi';
 
 // Admin dashboard: today's classes, money, and what needs attention. One
@@ -131,19 +132,32 @@ const toneStyle: Record<Tone, { icon: string; value: string }> = {
     bad: { icon: 'bg-red-50 text-red-600 dark:bg-red-900/40 dark:text-red-300', value: 'text-red-700 dark:text-red-300' },
 };
 
-const Tile: React.FC<{ icon: React.ElementType; label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: Tone; onClick: () => void }> =
-    ({ icon: Icon, label, value, hint, tone = 'neutral', onClick }) => (
+// The dashboard's show/hide-amounts setting, shared by every money tile.
+const MoneyCtx = React.createContext<{ show: boolean; toggle: () => void }>({ show: false, toggle: () => {} });
+
+const Tile: React.FC<{ icon: React.ElementType; label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: Tone; onClick: () => void; money?: boolean }> =
+    ({ icon: Icon, label, value, hint, tone = 'neutral', onClick, money = false }) => {
+        const m = React.useContext(MoneyCtx);
+        return (
         <button type="button" onClick={onClick}
             className="group flex w-full items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-indigo-200 hover:shadow-md focus:outline-none focus:ring-2 focus:ring-indigo-400 dark:border-gray-700 dark:bg-gray-800 dark:hover:border-indigo-700">
             <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${toneStyle[tone].icon}`}><Icon className="h-5 w-5" /></span>
             <span className="min-w-0 flex-1">
                 <span className="block text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</span>
-                <span className={`mt-0.5 block text-2xl font-bold leading-tight ${toneStyle[tone].value}`}>{value}</span>
+                {money ? (
+                    <span className="mt-0.5 flex items-center gap-2">
+                        <HiddenAmount show={m.show} className={`text-2xl font-bold leading-tight ${m.show ? toneStyle[tone].value : 'text-gray-500 dark:text-gray-400'}`}>{value}</HiddenAmount>
+                        <EyeToggle show={m.show} onToggle={m.toggle} className="h-7 w-7" />
+                    </span>
+                ) : (
+                    <span className={`mt-0.5 block text-2xl font-bold leading-tight ${toneStyle[tone].value}`}>{value}</span>
+                )}
                 {hint && <span className="mt-0.5 block truncate text-xs text-gray-500 dark:text-gray-400">{hint}</span>}
             </span>
             <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-gray-300 transition group-hover:translate-x-0.5 group-hover:text-indigo-500" />
         </button>
-    );
+        );
+    };
 
 const Panel: React.FC<{ title: string; action?: React.ReactNode; children: React.ReactNode; className?: string }> = ({ title, action, children, className = '' }) => (
     <section className={`rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800 ${className}`}>
@@ -185,6 +199,7 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
     const todayDone = data.today.classes.filter(c => c.state === 'marked').length;
 
     return (
+        <MoneyCtx.Provider value={{ show: showMoney, toggle: () => setShowMoney(v => !v) }}>
         <div className="space-y-6">
             {/* Header */}
             <div className="flex flex-wrap items-end justify-between gap-3">
@@ -193,11 +208,7 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
                     <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{greeting}</h1>
                 </div>
                 <div className="flex gap-2">
-                    <button type="button" onClick={() => setShowMoney(v => !v)} aria-pressed={showMoney}
-                        title={showMoney ? 'Hide amounts' : 'Show amounts'}
-                        className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200">
-                        {showMoney ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />} {showMoney ? 'Hide amounts' : 'Show amounts'}
-                    </button>
+                    <EyeToggle show={showMoney} onToggle={() => setShowMoney(v => !v)} label />
                     <button type="button" onClick={load} disabled={loading}
                         className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200">
                         <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
@@ -212,8 +223,8 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
                 <Tile icon={Users} label="Teachers" value={teacherCount ?? '—'} hint="Teaching staff" onClick={() => navigate('/admin/teachers')} />
                 <Tile icon={Layers} label="Batches" value={data.counts.batches_with_students} hint={`${data.counts.batches} in all`} onClick={() => navigate('/admin/batches')} />
                 <Tile icon={BookOpen} label="Courses" value={courseCount ?? '—'} hint="Add or edit" onClick={() => navigate('/admin/courses')} />
-                <Tile icon={IndianRupee} label="Collected" value={short(f.collected)} hint={`${f.period.split(' ')[0].slice(0, 3)} · ${collectedPct}% of ${short(f.billed)}`} tone="good" onClick={() => setOpen('fees')} />
-                <Tile icon={Receipt} label="To collect" value={short(f.due)} hint={`${f.due_students} students`} tone={f.overdue > 0 ? 'bad' : f.due > 0 ? 'warn' : 'good'} onClick={() => setOpen('fees')} />
+                <Tile icon={IndianRupee} label="Collected" money value={short(f.collected)} hint={showMoney ? `${f.period.split(' ')[0].slice(0, 3)} · ${collectedPct}% of ${short(f.billed)}` : `${f.period.split(' ')[0].slice(0, 3)} · ${collectedPct}% collected`} tone="good" onClick={() => setOpen('fees')} />
+                <Tile icon={Receipt} label="To collect" money value={short(f.due)} hint={`${f.due_students} students`} tone={f.overdue > 0 ? 'bad' : f.due > 0 ? 'warn' : 'good'} onClick={() => setOpen('fees')} />
             </div>
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
@@ -264,7 +275,7 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
             <div>
                 <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Needs attention</h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <Tile icon={AlertTriangle} label="Overdue fees" value={rupees(f.overdue)} hint={f.overdue ? `${f.overdue_students} students past the due date` : 'Nothing overdue'} tone={f.overdue ? 'bad' : 'good'} onClick={() => setOpen('fees')} />
+                    <Tile icon={AlertTriangle} label="Overdue fees" money value={rupees(f.overdue)} hint={f.overdue ? `${f.overdue_students} students past the due date` : 'Nothing overdue'} tone={f.overdue ? 'bad' : 'good'} onClick={() => setOpen('fees')} />
                     <Tile icon={ImageIcon} label="Screenshots to check" value={f.verifying_bills} hint={f.verifying_bills ? `${rupees(f.verifying)} waiting for approval` : 'All checked'} tone={f.verifying_bills ? 'warn' : 'good'} onClick={() => navigate('/admin/fees')} />
                     <Tile icon={CalendarClock} label="Make-up classes" value={(data.makeups?.owed || 0) + (data.makeups?.scheduled || 0)}
                         hint={data.makeups?.owed ? `${data.makeups.owed} need a date` : data.makeups?.scheduled ? `${data.makeups.scheduled} scheduled` : 'None pending'}
@@ -306,6 +317,7 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
             {open === 'extra' && <ExtraBillsSheet data={data} onClose={() => setOpen(null)} />}
             {open === 'students' && <StudentsSheet data={data} onClose={() => setOpen(null)} />}
         </div>
+        </MoneyCtx.Provider>
     );
 };
 

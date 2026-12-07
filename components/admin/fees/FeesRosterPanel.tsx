@@ -5,6 +5,7 @@ import type { Batch, Course, FeeRoster, FeeRosterBill, FeeRosterRow, FeeRosterSt
 import { generateMonthlyInvoicesApi, getBatches, getCourses, getFeesRoster, removeInvoiceAdjustment, sendInvoiceReminders } from '../../../api';
 import AdjustBillModal from './AdjustBillModal';
 import { useTheme } from '../../../contexts/ThemeContext';
+import { EyeToggle, HiddenAmount } from '../HiddenAmount';
 import CollectCashModal from './CollectCashModal';
 import ReceiptModal from './ReceiptModal';
 import ProofReviewModal from './ProofReviewModal';
@@ -53,6 +54,8 @@ const FeesRosterPanel: React.FC = () => {
 
     // Filters
     const [period, setPeriod] = useState(periods[0]);
+    // The month's totals open hidden; the eye shows them for this visit.
+    const [showTotals, setShowTotals] = useState(false);
     const [status, setStatus] = useState<ChipKey>('');
     const [reviewing, setReviewing] = useState<FeeRosterRow | null>(null);
     const [courseId, setCourseId] = useState('');
@@ -324,18 +327,23 @@ const FeesRosterPanel: React.FC = () => {
             )}
 
             {/* Summary */}
-            <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+            <div className="mt-4 flex items-center justify-between gap-2">
+                <p className={`text-sm font-medium ${strong}`}>{period} totals</p>
+                <EyeToggle show={showTotals} onToggle={() => setShowTotals(v => !v)} label />
+            </div>
+            <div className="mt-2 grid grid-cols-3 gap-2 sm:gap-3">
                 {[
                     { label: 'Billed', value: summary?.billed, cls: strong },
                     { label: 'Collected', value: summary?.collected, cls: dark ? 'text-green-400' : 'text-green-700' },
                     { label: 'Outstanding', value: summary?.outstanding, cls: (summary?.outstanding || 0) > 0 ? (dark ? 'text-red-400' : 'text-red-700') : strong },
                 ].map(t => (
-                    <div key={t.label} className={`min-w-0 rounded-xl border px-3 py-3 sm:px-4 ${card}`}>
+                    <div key={t.label} onClick={() => !showTotals && setShowTotals(true)}
+                        className={`min-w-0 rounded-xl border px-3 py-3 sm:px-4 ${card} ${showTotals ? '' : 'cursor-pointer'}`}>
                         <p className={`text-xs font-medium uppercase tracking-wide ${muted}`}>{t.label}</p>
-                        <p className={`mt-1 truncate text-lg font-semibold tabular-nums sm:text-2xl ${t.cls}`}>
-                            {summary ? formatRupees(t.value) : '—'}
+                        <p className={`mt-1 truncate text-lg font-semibold tabular-nums sm:text-2xl ${showTotals ? t.cls : muted}`}>
+                            {summary ? <HiddenAmount show={showTotals}>{formatRupees(t.value)}</HiddenAmount> : '—'}
                         </p>
-                        {t.label === 'Collected' && summary?.collected_by_method && (
+                        {showTotals && t.label === 'Collected' && summary?.collected_by_method && (
                             <p className={`mt-1 truncate text-xs ${muted}`}>
                                 {([['cash', 'Cash'], ['upi', 'UPI'], ['online', 'Online'], ['other', 'Other']] as [string, string][])
                                     .filter(([k]) => (summary.collected_by_method![k] || 0) > 0)
