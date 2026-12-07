@@ -432,55 +432,218 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         ),
       );
 
-  Widget _periodPicker(
-          String value, List<_Period> items, ValueChanged<String> onChanged) =>
-      Container(
-        padding: const EdgeInsets.only(left: 12, right: 4),
-        decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.16),
-            borderRadius: BorderRadius.circular(10)),
-        child: DropdownButtonHideUnderline(
-          child: DropdownButton<String>(
-            value: value,
-            dropdownColor: AppColors.primary,
-            iconEnabledColor: Colors.white,
-            menuMaxHeight: 360,
-            style: const TextStyle(
-                color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
-            items: [
+  /// Picks a period from a bottom sheet (long lists stay tidy).
+  Future<void> _pickFrom(String title, String current, List<_Period> items,
+      ValueChanged<String> onPick) async {
+    final v = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: AppColors.surface,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(title,
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+          ),
+          Flexible(
+            child: ListView(shrinkWrap: true, children: [
               for (final p in items)
-                DropdownMenuItem(value: p.id, child: Text(p.label))
-            ],
-            onChanged: (v) => v == null ? null : onChanged(v),
+                ListTile(
+                  title: Text(p.label,
+                      style: TextStyle(
+                          fontWeight: p.id == current
+                              ? FontWeight.w700
+                              : FontWeight.w400)),
+                  trailing: p.id == current
+                      ? const Icon(Icons.check, color: AppColors.primary)
+                      : null,
+                  onTap: () => Navigator.pop(ctx, p.id),
+                ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+    if (v != null) onPick(v);
+  }
+
+  /// ‹ December 2026 › — arrows step through periods, the label opens a list.
+  Widget _stepper(_Period p, List<_Period> items, ValueChanged<String> onPick,
+      {required String sheetTitle, bool small = false}) {
+    final i = items.indexWhere((x) => x.id == p.id);
+    final older = i >= 0 && i + 1 < items.length ? items[i + 1] : null;
+    final newer = i > 0 ? items[i - 1] : null;
+    Widget arrow(IconData icon, _Period? to) => IconButton(
+          visualDensity: VisualDensity.compact,
+          onPressed: to == null ? null : () => onPick(to.id),
+          icon: Icon(icon, size: small ? 20 : 24),
+          color: AppColors.primary,
+          disabledColor: AppColors.divider,
+        );
+    return Row(children: [
+      arrow(Icons.chevron_left, older),
+      Expanded(
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => _pickFrom(sheetTitle, p.id, items, onPick),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Flexible(
+                child: Text(p.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: small ? 14 : 17,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary)),
+              ),
+              const SizedBox(width: 2),
+              const Icon(Icons.expand_more,
+                  size: 18, color: AppColors.textSecondary),
+            ]),
           ),
         ),
-      );
+      ),
+      arrow(Icons.chevron_right, newer),
+    ]);
+  }
 
-  /// A white pill in the header (Month / Year / Compare / quick picks).
-  Widget _pill(String text, bool on, VoidCallback onTap, {IconData? icon}) =>
-      Material(
-        color: on ? Colors.white : Colors.white.withValues(alpha: 0.14),
-        shape: const StadiumBorder(),
+  Widget _quick(String text, bool on, VoidCallback onTap) => Material(
+        color: on ? AppColors.primary : Colors.white,
+        shape: StadiumBorder(
+            side:
+                BorderSide(color: on ? AppColors.primary : AppColors.divider)),
         child: InkWell(
           customBorder: const StadiumBorder(),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (icon != null) ...[
-                Icon(icon,
-                    size: 15, color: on ? AppColors.primary : Colors.white),
-                const SizedBox(width: 4),
-              ],
-              Text(text,
-                  style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                      color: on ? AppColors.primary : Colors.white)),
-            ]),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            child: Text(text,
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: on ? Colors.white : AppColors.textSecondary)),
           ),
         ),
       );
+
+  /// The one card that chooses what the page shows.
+  Widget _periodCard(List<_Period> periods, _Period selP, _Period? cmpP,
+      _Period? previous, _Period? lastYear) {
+    Widget seg(String t, bool on, VoidCallback onTap) => Expanded(
+          child: GestureDetector(
+            onTap: onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 150),
+              padding: const EdgeInsets.symmetric(vertical: 7),
+              decoration: BoxDecoration(
+                color: on ? Colors.white : Colors.transparent,
+                borderRadius: BorderRadius.circular(9),
+                boxShadow: on
+                    ? [
+                        BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.06),
+                            blurRadius: 4)
+                      ]
+                    : null,
+              ),
+              alignment: Alignment.center,
+              child: Text(t,
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: on ? AppColors.primary : AppColors.textSecondary)),
+            ),
+          ),
+        );
+    void mode(bool year) => setState(() {
+          _yearMode = year;
+          _selId = null;
+          _cmpId = null;
+        });
+    return _card(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(11)),
+              child: Row(children: [
+                seg('Month', !_yearMode, () => mode(false)),
+                seg('Year', _yearMode, () => mode(true)),
+              ]),
+            ),
+          ),
+          if (periods.length > 1) ...[
+            const SizedBox(width: 12),
+            const Text('Compare',
+                style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textSecondary)),
+            Transform.scale(
+              scale: 0.8,
+              child: Switch.adaptive(
+                value: _compareOn,
+                activeTrackColor: AppColors.primary,
+                onChanged: (v) => setState(() => _compareOn = v),
+              ),
+            ),
+          ],
+        ]),
+        const SizedBox(height: 6),
+        _stepper(
+            selP,
+            periods,
+            (v) => setState(() {
+                  _selId = v;
+                  _cmpId = null;
+                }),
+            sheetTitle: _yearMode ? 'Choose a year' : 'Choose a month'),
+        if (cmpP != null)
+          Container(
+            margin: const EdgeInsets.only(top: 6),
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 10),
+            decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.circular(12)),
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Text('vs',
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary)),
+                Expanded(
+                  child: _stepper(
+                      cmpP,
+                      periods.where((p) => p.id != selP.id).toList(),
+                      (v) => setState(() => _cmpId = v),
+                      sheetTitle: 'Compare with',
+                      small: true),
+                ),
+              ]),
+              if (previous != null || lastYear != null)
+                Wrap(spacing: 8, runSpacing: 6, children: [
+                  if (previous != null)
+                    _quick(
+                        _yearMode ? 'Previous year' : 'Previous month',
+                        cmpP.id == previous.id,
+                        () => setState(() => _cmpId = previous.id)),
+                  if (lastYear != null)
+                    _quick('Same month last year', cmpP.id == lastYear.id,
+                        () => setState(() => _cmpId = lastYear.id)),
+                ]),
+            ]),
+          ),
+      ]),
+    );
+  }
 
   // --- page ---------------------------------------------------------------
 
@@ -588,75 +751,6 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                             color: Colors.white,
                             fontSize: 22,
                             fontWeight: FontWeight.w700)),
-                    if (selP != null) ...[
-                      const SizedBox(height: 12),
-                      Wrap(
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: [
-                            _pill(
-                                'Month',
-                                !_yearMode,
-                                () => setState(() {
-                                      _yearMode = false;
-                                      _selId = null;
-                                      _cmpId = null;
-                                    })),
-                            _pill(
-                                'Year',
-                                _yearMode,
-                                () => setState(() {
-                                      _yearMode = true;
-                                      _selId = null;
-                                      _cmpId = null;
-                                    })),
-                            _periodPicker(
-                                selP.id,
-                                periods,
-                                (v) => setState(() {
-                                      _selId = v;
-                                      _cmpId = null;
-                                    })),
-                            if (periods.length > 1)
-                              _pill(
-                                  _compareOn ? 'Comparing' : 'Compare',
-                                  _compareOn,
-                                  () =>
-                                      setState(() => _compareOn = !_compareOn),
-                                  icon: Icons.compare_arrows),
-                          ]),
-                      if (cmpP != null) ...[
-                        const SizedBox(height: 8),
-                        Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              const Text('with',
-                                  style: TextStyle(color: Colors.white70)),
-                              _periodPicker(
-                                  cmpP.id,
-                                  periods
-                                      .where((p) => p.id != selP.id)
-                                      .toList(),
-                                  (v) => setState(() => _cmpId = v)),
-                              if (previous != null)
-                                _pill(
-                                    _yearMode
-                                        ? 'Previous year'
-                                        : 'Previous month',
-                                    cmpP.id == previous.id,
-                                    () => setState(() => _cmpId = previous.id)),
-                              if (lastYear != null)
-                                _pill(
-                                    'Same month last year',
-                                    cmpP.id == lastYear.id,
-                                    () =>
-                                        setState(() => _cmpId = lastYear!.id)),
-                            ]),
-                      ],
-                    ],
                   ]),
             ),
             Padding(
@@ -673,7 +767,13 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                                   Text(_error!, textAlign: TextAlign.center)))
                       : selP == null
                           ? const SizedBox()
-                          : _body(selP, cmpP),
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                  _periodCard(
+                                      periods, selP, cmpP, previous, lastYear),
+                                  _body(selP, cmpP),
+                                ]),
             ),
           ],
         ),
@@ -688,12 +788,24 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 11, color: AppColors.textSecondary));
-    // A change badge when comparing; otherwise a short note.
+    // When comparing: a change badge and the other period's own figure
+    // (e.g. "Nov ₹2.7L"); otherwise a short note.
     Widget ch(num Function(_Stats) f, String note,
-            {bool upIsBad = false, bool asCount = false}) =>
-        c == null
-            ? hint(note)
-            : _change(f(m), f(c), upIsBad: upIsBad, asCount: asCount);
+        {bool upIsBad = false, bool asCount = false}) {
+      if (c == null) return hint(note);
+      final v = f(c);
+      final then = asCount
+          ? '${v.round()}'
+          : _show
+              ? _shortInr(v.toDouble())
+              : '₹•••';
+      return Row(children: [
+        _change(f(m), v, upIsBad: upIsBad, asCount: asCount),
+        const SizedBox(width: 5),
+        Flexible(child: hint('${cp!.short} $then')),
+      ]);
+    }
+
     final inP = _yearMode ? 'in ${p.label}' : 'this month';
     final kpis = [
       _kpi(Icons.currency_rupee, AppColors.success, 'Money received',
@@ -742,21 +854,17 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
               style:
                   const TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
           c != null && m.attendance != null && c.attendance != null
-              ? _change(m.attendance!, c.attendance!, asCount: true)
+              ? Row(children: [
+                  _change(m.attendance!, c.attendance!, asCount: true),
+                  const SizedBox(width: 5),
+                  Flexible(child: hint('${cp!.short} ${c.attendance}%')),
+                ])
               : hint('${m.classesMarked} classes marked')),
     ];
     final maxCourse = math.max(
         1, _courses.fold<int>(0, (a, x) => math.max(a, _i(x['students']))));
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Padding(
-        padding: const EdgeInsets.only(left: 4, bottom: 8),
-        child: Text(cp == null ? p.label : '${p.label} · vs ${cp.label}',
-            style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textSecondary)),
-      ),
       GridView.count(
         crossAxisCount: 2,
         shrinkWrap: true,
@@ -923,7 +1031,8 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                   ),
                   Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                     Row(mainAxisSize: MainAxisSize.min, children: [
-                      Text('${now.classes} ${now.classes == 1 ? 'class' : 'classes'} ',
+                      Text(
+                          '${now.classes} ${now.classes == 1 ? 'class' : 'classes'} ',
                           style: const TextStyle(
                               fontSize: 12, fontWeight: FontWeight.w600)),
                       if (then != null)

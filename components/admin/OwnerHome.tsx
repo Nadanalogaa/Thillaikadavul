@@ -78,7 +78,7 @@ const Card: React.FC<{ title?: string; action?: React.ReactNode; children: React
     </section>
 );
 
-const Kpi: React.FC<{ icon: React.ElementType; label: string; tint: string; value: React.ReactNode; change: React.ReactNode; sub?: string }> = ({ icon: Icon, label, tint, value, change, sub }) => (
+const Kpi: React.FC<{ icon: React.ElementType; label: string; tint: string; value: React.ReactNode; change: React.ReactNode; sub?: React.ReactNode }> = ({ icon: Icon, label, tint, value, change, sub }) => (
     <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-800">
         <div className="flex items-center gap-2">
             <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tint}`}><Icon className="h-[18px] w-[18px]" /></span>
@@ -138,6 +138,8 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
     );
     const chip = (active: boolean) => `rounded-full px-3 py-1 text-xs font-medium transition ${active ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 ring-1 ring-gray-200 hover:bg-gray-50 dark:bg-gray-800 dark:text-gray-200 dark:ring-gray-700'}`;
     const vs = cmpP ? `vs ${cmpP.short}` : undefined;
+    // When comparing, each card also shows the other period's own figure.
+    const was = (v: React.ReactNode) => (cmpP ? <span className="inline-flex items-center gap-1">{cmpP.short}: {v}</span> : undefined);
     const ch = (now: number, then: number | undefined, o: { upIsBad?: boolean; asCount?: boolean } = {}) =>
         compareOn && then !== undefined ? <Change now={now} then={then} {...o} /> : null;
 
@@ -203,16 +205,20 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                 {m && selP && data && (
                     <>
                         {/* At a glance */}
+                        <p className="-mb-2 px-1 text-sm text-gray-500 dark:text-gray-400">
+                            Showing <b className="text-gray-900 dark:text-white">{selP.label}</b>
+                            {cmpP && <> · compared with <b className="text-gray-700 dark:text-gray-200">{cmpP.label}</b></>}
+                        </p>
                         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                            <Kpi icon={IndianRupee} label="Money received" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={money(m.collected)} change={ch(m.collected, c?.collected)} sub={vs || selP.label} />
-                            <Kpi icon={Receipt} label="Fees billed" tint="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300" value={money(m.billed)} change={ch(m.billed, c?.billed)} sub={vs || (m.billed ? `${Math.round((m.collected / m.billed) * 100)}% received` : selP.label)} />
-                            <Kpi icon={Wallet} label="Expenses" tint="bg-amber-50 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300" value={money(m.expenses)} change={ch(m.expenses, c?.expenses, { upIsBad: true })} sub={vs || selP.label} />
-                            <Kpi icon={TrendingUp} label="Profit" tint="bg-sky-50 text-sky-600 dark:bg-sky-900/40 dark:text-sky-300" value={money(m.profit)} change={ch(m.profit, c?.profit)} sub={vs || 'received − expenses'} />
-                            <Kpi icon={Users} label="Active students" tint="bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300" value={m.active_students} change={ch(m.active_students, c?.active_students, { asCount: true })} sub={vs || (mode === 'year' ? 'at the end of the year' : 'this month')} />
-                            <Kpi icon={UserPlus} label="New students" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={m.new_students} change={ch(m.new_students, c?.new_students, { asCount: true })} sub={vs || 'joined'} />
-                            <Kpi icon={UserMinus} label="Students left" tint="bg-red-50 text-red-600 dark:bg-red-900/40 dark:text-red-300" value={m.left_students} change={ch(m.left_students, c?.left_students, { upIsBad: true, asCount: true })} sub={vs || 'removed or inactive'} />
+                            <Kpi icon={IndianRupee} label="Money received" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={money(m.collected)} change={ch(m.collected, c?.collected)} sub={was(c && money(c.collected)) || selP.label} />
+                            <Kpi icon={Receipt} label="Fees billed" tint="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300" value={money(m.billed)} change={ch(m.billed, c?.billed)} sub={was(c && money(c.billed)) || (m.billed ? `${Math.round((m.collected / m.billed) * 100)}% received` : selP.label)} />
+                            <Kpi icon={Wallet} label="Expenses" tint="bg-amber-50 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300" value={money(m.expenses)} change={ch(m.expenses, c?.expenses, { upIsBad: true })} sub={was(c && money(c.expenses)) || selP.label} />
+                            <Kpi icon={TrendingUp} label="Profit" tint="bg-sky-50 text-sky-600 dark:bg-sky-900/40 dark:text-sky-300" value={money(m.profit)} change={ch(m.profit, c?.profit)} sub={was(c && money(c.profit)) || 'received − expenses'} />
+                            <Kpi icon={Users} label="Active students" tint="bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300" value={m.active_students} change={ch(m.active_students, c?.active_students, { asCount: true })} sub={was(c?.active_students) || (mode === 'year' ? 'at the end of the year' : 'this month')} />
+                            <Kpi icon={UserPlus} label="New students" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={m.new_students} change={ch(m.new_students, c?.new_students, { asCount: true })} sub={was(c?.new_students) || 'joined'} />
+                            <Kpi icon={UserMinus} label="Students left" tint="bg-red-50 text-red-600 dark:bg-red-900/40 dark:text-red-300" value={m.left_students} change={ch(m.left_students, c?.left_students, { upIsBad: true, asCount: true })} sub={was(c?.left_students) || 'removed or inactive'} />
                             <Kpi icon={CalendarCheck} label="Attendance" tint="bg-teal-50 text-teal-600 dark:bg-teal-900/40 dark:text-teal-300" value={m.attendance_pct == null ? '—' : `${m.attendance_pct}%`}
-                                change={m.attendance_pct != null && c?.attendance_pct != null ? ch(m.attendance_pct, c.attendance_pct, { asCount: true }) : null} sub={vs && m.attendance_pct != null && c?.attendance_pct != null ? vs : `${m.classes_marked} classes marked`} />
+                                change={m.attendance_pct != null && c?.attendance_pct != null ? ch(m.attendance_pct, c.attendance_pct, { asCount: true }) : null} sub={c && m.attendance_pct != null && c.attendance_pct != null ? was(`${c.attendance_pct}%`) : `${m.classes_marked} classes marked`} />
                         </div>
 
                         {/* Charts */}
