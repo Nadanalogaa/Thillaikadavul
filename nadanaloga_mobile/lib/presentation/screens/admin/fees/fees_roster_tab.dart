@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -63,6 +64,8 @@ class FeesRosterTabState extends State<FeesRosterTab> {
 
   FeeRoster? _data;
   bool _loading = true;
+  // The month's totals open hidden; the eye shows them for this visit.
+  bool _showTotals = false;
   String? _error;
   int _requestSeq = 0;
 
@@ -291,8 +294,8 @@ class FeesRosterTabState extends State<FeesRosterTab> {
 
   /// On leave (no fee) or a reduced amount, with a reason the family sees.
   Future<void> _adjust(FeeRosterRow row, FeeRosterBill bill) async {
-    final changed = await showAdjustBillSheet(context,
-        bill: bill, studentName: row.name);
+    final changed =
+        await showAdjustBillSheet(context, bill: bill, studentName: row.name);
     if (!changed || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
         content: Text('Bill adjusted. The family has been told.')));
@@ -330,8 +333,8 @@ class FeesRosterTabState extends State<FeesRosterTab> {
   }
 
   Future<void> _openReceipt(String receiptNumber) async {
-    final reversed =
-        await showReceiptSheet(context, receiptNumber, canReverse: isSuperAdminOf(context));
+    final reversed = await showReceiptSheet(context, receiptNumber,
+        canReverse: isSuperAdminOf(context));
     if (reversed && mounted) reload();
   }
 
@@ -546,30 +549,39 @@ class FeesRosterTabState extends State<FeesRosterTab> {
               const Spacer(),
               if (s != null)
                 Text('${s.students} students', style: AppTextStyles.caption),
+              const SizedBox(width: 8),
+              _EyeToggle(
+                show: _showTotals,
+                onTap: () => setState(() => _showTotals = !_showTotals),
+              ),
             ],
           ),
           const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(
-              color: AppColors.surface,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.divider),
-            ),
-            child: Row(
-              children: [
-                _summaryCell('Billed', s?.billed, AppColors.textPrimary),
-                _summaryDivider(),
-                _summaryCell('Collected', s?.collected, AppColors.success),
-                _summaryDivider(),
-                _summaryCell(
-                  'Outstanding',
-                  s?.outstanding,
-                  (s?.outstanding ?? 0) > 0
-                      ? AppColors.error
-                      : AppColors.textPrimary,
-                ),
-              ],
+          GestureDetector(
+            onTap:
+                _showTotals ? null : () => setState(() => _showTotals = true),
+            child: Container(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.divider),
+              ),
+              child: Row(
+                children: [
+                  _summaryCell('Billed', s?.billed, AppColors.textPrimary),
+                  _summaryDivider(),
+                  _summaryCell('Collected', s?.collected, AppColors.success),
+                  _summaryDivider(),
+                  _summaryCell(
+                    'Outstanding',
+                    s?.outstanding,
+                    (s?.outstanding ?? 0) > 0
+                        ? AppColors.error
+                        : AppColors.textPrimary,
+                  ),
+                ],
+              ),
             ),
           ),
           if (s != null && _isCurrentPeriod && s.count(FeeStatus.noBill) > 0)
@@ -619,11 +631,25 @@ class FeesRosterTabState extends State<FeesRosterTab> {
           const SizedBox(height: 2),
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(
-              value == null ? '—' : FeeFormat.rupees(value),
-              style: AppTextStyles.labelLarge.copyWith(
-                  color: color, fontWeight: FontWeight.w700, fontSize: 15),
-            ),
+            child: value != null && !_showTotals
+                // Hidden: a soft blur of a fixed placeholder, so neither the
+                // amount nor its length shows.
+                ? ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+                    child: Text('₹88,888',
+                        style: AppTextStyles.labelLarge.copyWith(
+                            color:
+                                AppColors.textSecondary.withValues(alpha: 0.7),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 15)),
+                  )
+                : Text(
+                    value == null ? '—' : FeeFormat.rupees(value),
+                    style: AppTextStyles.labelLarge.copyWith(
+                        color: color,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15),
+                  ),
           ),
         ],
       ),
@@ -878,6 +904,45 @@ class FeesRosterTabState extends State<FeesRosterTab> {
 
 // ---------------------------------------------------------------- widgets ---
 
+/// Round show/hide-amounts button: light when hidden, solid when shown.
+class _EyeToggle extends StatelessWidget {
+  final bool show;
+  final VoidCallback onTap;
+  const _EyeToggle({required this.show, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: show ? 'Hide amounts' : 'Show amounts',
+      child: Material(
+        color: show
+            ? AppColors.primary
+            : AppColors.primary.withValues(alpha: 0.08),
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(show ? Icons.visibility_off : Icons.visibility,
+                    size: 16, color: show ? Colors.white : AppColors.primary),
+                const SizedBox(width: 4),
+                Text(show ? 'Hide' : 'Show',
+                    style: AppTextStyles.caption.copyWith(
+                        color: show ? Colors.white : AppColors.primary,
+                        fontWeight: FontWeight.w600)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PinnedHeader extends SliverPersistentHeaderDelegate {
   final double extent;
   final Widget child;
@@ -1015,14 +1080,17 @@ class _StudentFeeCard extends StatelessWidget {
                         if (row.screenshot) ...[
                           const SizedBox(width: 6),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 1),
                             decoration: BoxDecoration(
                               color: AppColors.warning.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text('Screenshot sent',
                                 style: AppTextStyles.caption.copyWith(
-                                    fontSize: 10, color: AppColors.warning, fontWeight: FontWeight.w700)),
+                                    fontSize: 10,
+                                    color: AppColors.warning,
+                                    fontWeight: FontWeight.w700)),
                           ),
                         ],
                         if (row.inactive) ...[
@@ -1379,7 +1447,8 @@ class _BillsSheet extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       if (b.isDiscounted ||
-                          (b.isAdjusted && (b.originalAmount ?? 0) > b.amount)) ...[
+                          (b.isAdjusted &&
+                              (b.originalAmount ?? 0) > b.amount)) ...[
                         Text(
                           FeeFormat.rupees(b.originalAmount),
                           style: AppTextStyles.caption
@@ -1424,7 +1493,8 @@ class _BillsSheet extends StatelessWidget {
                       : 'Reduced by ${FeeFormat.rupees(b.adjustmentAmount)}',
                   if ((b.adjustmentReason ?? '').isNotEmpty &&
                       !(b.isWaived &&
-                          b.adjustmentReason!.trim().toLowerCase() == 'on leave'))
+                          b.adjustmentReason!.trim().toLowerCase() ==
+                              'on leave'))
                     b.adjustmentReason!,
                 ].join(' — '),
                 style: AppTextStyles.caption.copyWith(
