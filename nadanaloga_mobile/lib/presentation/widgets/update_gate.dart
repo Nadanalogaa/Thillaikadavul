@@ -148,11 +148,10 @@ class _UpdateGateState extends State<UpdateGate> {
 
       final minimum = int.tryParse('${d['minimum_build'] ?? 0}') ?? 0;
       final latest = int.tryParse('${d['latest_build'] ?? 0}') ?? 0;
-      final behind = (minimum > 0 && mine < minimum) || (latest > 0 && mine < latest);
-
-      // Only ask Google Play when the academy says there is something newer.
+      // Google Play knows first when a new version is out, so it is asked on
+      // every start; the academy does not have to announce a release by hand.
       AppUpdateInfo? play;
-      if (behind && _isAndroid) {
+      if (_isAndroid) {
         try {
           play = await InAppUpdate.checkForUpdate();
         } catch (_) {
@@ -165,7 +164,10 @@ class _UpdateGateState extends State<UpdateGate> {
         _play = play;
         _downloaded = play?.installStatus == InstallStatus.downloaded;
         _blocked = minimum > 0 && mine < minimum;
-        _optional = !_blocked && latest > 0 && mine < latest;
+        _optional = !_blocked &&
+            ((latest > 0 && mine < latest) ||
+                play?.updateAvailability == UpdateAvailability.updateAvailable ||
+                _downloaded);
         _storeUrl = '${d['store_url'] ?? ''}';
         _message = '${d['message'] ?? ''}';
         _versionName = '${d['version_name'] ?? ''}';

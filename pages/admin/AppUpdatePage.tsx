@@ -103,7 +103,7 @@ const AppUpdatePage: React.FC = () => {
             <label className={label} htmlFor="latest">Latest build number</label>
             <input id="latest" type="number" min={0} value={form.android_latest_build}
               onChange={e => set('android_latest_build', e.target.value)} className="form-input w-full text-sm" />
-            <p className="mt-1 text-xs text-gray-400">Phones below this see an “Update” banner, and get one push notification when you raise this number.</p>
+            <p className="mt-1 text-xs text-gray-400">Fills itself in once a few phones run a newer version. Phones below it see an “Update” banner and get one push notification.</p>
           </div>
           <div className="col-span-6 sm:col-span-2">
             <label className={label} htmlFor="minimum">Minimum build number</label>
@@ -216,8 +216,9 @@ const AppUpdatePage: React.FC = () => {
       </section>
 
       <p className="text-xs text-gray-500 dark:text-gray-400">
-        After publishing a release, set the latest build number to the one you uploaded
-        (“1.0.4+5” means build <strong>5</strong>). Most phones update by themselves and then show
+        You do not need to change anything here after a release: the app asks Google Play for
+        updates itself, and the latest build number updates on its own. Change it by hand only to
+        correct it (“1.0.4+5” means build <strong>5</strong>). Most phones update by themselves and then show
         “Nadanaloga was updated” with what is new; this reaches the rest. The push can be switched
         off under Notification settings → App.
       </p>

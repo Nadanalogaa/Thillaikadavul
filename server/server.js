@@ -7092,20 +7092,23 @@ Please review and approve this registration in the admin panel.`;
     const notifyAppUpdate = async (settings) => {
         const latest = Number(settings.android_latest_build) || 0;
         if (latest <= 0 || !firebaseMessaging) return 0;
-        const done = await pool.query(`SELECT value FROM app_settings WHERE key = 'android_update_push_build'`);
-        if ((Number(done.rows[0]?.value) || 0) >= latest) return 0;
         if (!(await channelsFor('app.update_available')).push) return 0;
+        // Claim this build in one statement, so two requests arriving together
+        // cannot both send.
+        const claim = await pool.query(
+            `INSERT INTO app_settings (key, value, updated_at) VALUES ('android_update_push_build', $1, NOW())
+             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+               WHERE COALESCE(NULLIF(app_settings.value, '')::int, 0) < EXCLUDED.value::int
+             RETURNING key`,
+            [String(latest)]
+        );
+        if (claim.rowCount === 0) return 0;
 
         const { rows } = await pool.query(
             `SELECT DISTINCT fcm_token FROM user_fcm_tokens
               WHERE is_active = true AND device_type = 'android'
                 AND (app_build < $1 OR (app_build IS NULL AND $1 >= $2))`,
             [latest, FIRST_BUILD_REPORTING_ITSELF]
-        );
-        await pool.query(
-            `INSERT INTO app_settings (key, value, updated_at) VALUES ('android_update_push_build', $1, NOW())
-             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-            [String(latest)]
         );
         const name = String(settings.android_version_name || '').trim();
         const title = name ? `Nadanaloga ${name} is ready` : 'A new version of Nadanaloga is ready';
@@ -7130,6 +7133,38 @@ Please review and approve this registration in the admin panel.`;
         }
         console.log(`[AppUpdate] build ${latest}: push sent to ${sent} of ${tokens.length} Android phones`);
         return sent;
+    };
+
+    // A newer build counts as released once this many phones run it — a
+    // single phone could be someone testing a build before it is published.
+    const PHONES_TO_TRUST_A_NEW_BUILD = 3;
+
+    /**
+     * Nobody has to type the latest build in by hand: phones report the build
+     * they run, and once a few are on a newer one it becomes the latest and
+     * the phones still behind are told. Admin -> App update can still set it.
+     */
+    const adoptNewerBuild = async (build, versionName) => {
+        const current = await readAppSettings(APP_VERSION_KEYS);
+        if (build <= (Number(current.android_latest_build) || 0)) return;
+        const { rows } = await pool.query(
+            `SELECT COUNT(DISTINCT fcm_token)::int AS n FROM user_fcm_tokens
+              WHERE is_active = true AND device_type = 'android' AND app_build >= $1`,
+            [build]
+        );
+        if (rows[0].n < PHONES_TO_TRUST_A_NEW_BUILD) return;
+        const name = /^\d+(\.\d+){1,3}$/.test(String(versionName || '')) ? String(versionName) : '';
+        // The old release's message would be wrong for this one.
+        const values = { android_latest_build: String(build), android_version_name: name, update_message: '' };
+        for (const [k, v] of Object.entries(values)) {
+            await pool.query(
+                `INSERT INTO app_settings (key, value, updated_at) VALUES ($1, $2, NOW())
+                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+                [k, v]
+            );
+        }
+        console.log(`[AppUpdate] build ${build} is on ${rows[0].n} phones: now the latest build`);
+        await notifyAppUpdate({ ...current, ...values });
     };
 
     // Public: the app asks this before anyone has signed in.
@@ -11908,6 +11943,10 @@ Please review and approve this registration in the admin panel.`;
                 [user_id, fcm_token, device_type || 'unknown', appBuild]
             );
             res.status(201).json(result.rows[0]);
+            if (appBuild && device_type === 'android') {
+                adoptNewerBuild(appBuild, req.body.app_version)
+                    .catch(e => console.error('[AppUpdate] could not adopt build:', e.message));
+            }
         } catch (error) {
             console.error('Error registering FCM token:', error);
             res.status(500).json({ message: 'Server error registering FCM token.' });

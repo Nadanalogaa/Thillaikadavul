@@ -27,6 +27,15 @@ class FcmService {
     }
   }
 
+  /// This app's version name, e.g. 1.0.23.
+  Future<String?> _appVersion() async {
+    try {
+      return (await PackageInfo.fromPlatform()).version;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Get the current FCM token
   Future<String?> getToken() async {
     try {
@@ -55,6 +64,7 @@ class FcmService {
         fcmToken: token,
         deviceType: deviceType,
         appBuild: await _appBuild(),
+        appVersion: await _appVersion(),
       );
 
       if (response.statusCode == 201) {
@@ -85,6 +95,7 @@ class FcmService {
           fcmToken: newToken,
           deviceType: deviceType,
           appBuild: await _appBuild(),
+        appVersion: await _appVersion(),
         );
         debugPrint('[FCM] Refreshed token registered');
       } catch (e) {
