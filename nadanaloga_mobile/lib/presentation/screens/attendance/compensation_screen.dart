@@ -9,11 +9,13 @@ import '../../../data/models/student_makeup_model.dart';
 import '../../../di/injection_container.dart';
 import '../admin/insights/dashboard_widgets.dart';
 import 'makeups_screen.dart';
+import 'student_makeup_planner.dart';
 
 /// Admin: compensation for missed classes, in two tabs.
 ///
 /// * Student make-ups — a student who was absent joins another batch's class
-///   on a later day. Recent absences without one are listed to arrange.
+///   on a later day. Planned per student: one card per student with all
+///   their missed classes; several can be arranged together into one class.
 /// * Batch make-ups — a whole class the academy called off is owed back;
 ///   "Batch off now" cancels a class and can fix its make-up straight away.
 class CompensationScreen extends StatefulWidget {
@@ -42,6 +44,7 @@ class _CompensationScreenState extends State<CompensationScreen>
     with SingleTickerProviderStateMixin {
   late final TabController _tabs;
   final _batchRefresh = ValueNotifier<int>(0);
+  final _selected = ValueNotifier<int>(0); // students ticked on tab 1
   final _studentKey = GlobalKey<_StudentMakeupsTabState>();
 
   @override
@@ -58,6 +61,7 @@ class _CompensationScreenState extends State<CompensationScreen>
   void dispose() {
     _tabs.dispose();
     _batchRefresh.dispose();
+    _selected.dispose();
     super.dispose();
   }
 
@@ -107,10 +111,54 @@ class _CompensationScreenState extends State<CompensationScreen>
               icon: const Icon(Icons.event_busy_rounded),
               label: const Text('Batch off now'),
             ),
+      bottomNavigationBar: ValueListenableBuilder<int>(
+        valueListenable: _selected,
+        builder: (context, n, _) => _tabs.index != 0 || n < 2
+            ? const SizedBox.shrink()
+            : SafeArea(
+                top: false,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    boxShadow: [
+                      BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.08),
+                          blurRadius: 8,
+                          offset: const Offset(0, -2)),
+                    ],
+                  ),
+                  child: Row(
+                    children: [
+                      TextButton(
+                        onPressed: () =>
+                            _studentKey.currentState?.clearSelection(),
+                        style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 48)),
+                        child: const Text('Clear'),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: () =>
+                              _studentKey.currentState?.arrangeTogether(),
+                          icon: const Icon(Icons.groups_rounded),
+                          label: Text('Arrange together ($n)'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            minimumSize: const Size.fromHeight(48),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+      ),
       body: TabBarView(
         controller: _tabs,
         children: [
-          _StudentMakeupsTab(key: _studentKey),
+          _StudentMakeupsTab(key: _studentKey, selection: _selected),
           MakeupsScreen(embedded: true, refresh: _batchRefresh),
         ],
       ),
@@ -120,8 +168,11 @@ class _CompensationScreenState extends State<CompensationScreen>
 
 // ------------------------------------------------------ student make-ups ---
 
+/// Students who owe make-ups, one card each with all their missed classes
+/// (planned per student, like the website), then the arranged ones by date.
 class _StudentMakeupsTab extends StatefulWidget {
-  const _StudentMakeupsTab({super.key});
+  final ValueNotifier<int> selection;
+  const _StudentMakeupsTab({super.key, required this.selection});
 
   @override
   State<_StudentMakeupsTab> createState() => _StudentMakeupsTabState();
@@ -129,11 +180,14 @@ class _StudentMakeupsTab extends StatefulWidget {
 
 class _StudentMakeupsTabState extends State<_StudentMakeupsTab>
     with AutomaticKeepAliveClientMixin {
-  List<MakeupAbsence>? _absences;
+  List<MakeupOwed>? _owed;
   List<StudentMakeup>? _arranged;
   String? _error;
   bool _loading = true;
   int? _busy;
+  final _q = TextEditingController();
+  String _course = '';
+  final Set<int> _picked = {};
 
   @override
   bool get wantKeepAlive => true;
@@ -144,6 +198,19 @@ class _StudentMakeupsTabState extends State<_StudentMakeupsTab>
     _load();
   }
 
+  @override
+  void dispose() {
+    _q.dispose();
+    super.dispose();
+  }
+
+  void _setPicked(void Function() change) {
+    setState(change);
+    widget.selection.value = _picked.length;
+  }
+
+  void clearSelection() => _setPicked(_picked.clear);
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -151,8 +218,8 @@ class _StudentMakeupsTabState extends State<_StudentMakeupsTab>
     });
     try {
       final api = sl<ApiClient>();
-      final results = await Future.wait(
-          [api.getStudentMakeupAbsences(), api.getStudentMakeups()]);
+      final results =
+          await Future.wait([api.getStudentMakeupsOwed(), api.getStudentMakeups()]);
       if (!mounted) return;
       final a = results[0], b = results[1];
       final okA = (a.statusCode ?? 0) ~/ 100 == 2 && a.data is List;
@@ -166,11 +233,18 @@ class _StudentMakeupsTabState extends State<_StudentMakeupsTab>
         });
         return;
       }
+      final owed = okA ? MakeupOwed.listFrom(a.data) : const <MakeupOwed>[];
+      final ids = {for (final o in owed) o.studentId};
       setState(() {
-        _absences = okA ? MakeupAbsence.listFrom(a.data) : const [];
+        _owed = owed;
         _arranged = okB ? StudentMakeup.listFrom(b.data) : const [];
+        _picked.removeWhere((id) => !ids.contains(id));
+        if (_course.isNotEmpty && !owed.any((o) => o.courses.contains(_course))) {
+          _course = '';
+        }
         _loading = false;
       });
+      widget.selection.value = _picked.length;
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -183,8 +257,45 @@ class _StudentMakeupsTabState extends State<_StudentMakeupsTab>
   void _snack(String text, {bool error = false}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(text),
+      duration: Duration(seconds: text.length > 90 ? 7 : 4),
       backgroundColor: error ? AppColors.error : null,
     ));
+  }
+
+  /// "batchId|date" of classes these students already join as a make-up.
+  Set<String> _bookedFor(Set<int> ids) => {
+        for (final m in _arranged ?? const <StudentMakeup>[])
+          if (m.isScheduled && ids.contains(m.studentId) && m.batchId != null)
+            '${m.batchId}|${m.makeupDate}'
+      };
+
+  Future<void> _plan(MakeupOwed o) async {
+    final msg = await Navigator.of(context).push<String>(MaterialPageRoute(
+        builder: (_) => StudentMakeupPlanPage(
+            owed: o, booked: _bookedFor({o.studentId}))));
+    if (msg == null || !mounted) return;
+    _snack(msg);
+    _setPicked(_picked.clear);
+    _load();
+  }
+
+  /// Several ticked students into one class (bottom bar action).
+  Future<void> arrangeTogether() async {
+    final group =
+        (_owed ?? const <MakeupOwed>[]).where((o) => _picked.contains(o.studentId)).toList();
+    if (group.length < 2) return;
+    final msg = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => ArrangeTogetherSheet(
+          students: group,
+          booked: _bookedFor({for (final g in group) g.studentId})),
+    );
+    if (msg == null || !mounted) return;
+    _snack(msg);
+    _setPicked(_picked.clear);
+    _load();
   }
 
   Future<void> _arrange({
@@ -237,7 +348,7 @@ class _StudentMakeupsTabState extends State<_StudentMakeupsTab>
       builder: (d) => AlertDialog(
         title: const Text('Cancel make-up?'),
         content: Text(
-            'Cancel ${m.studentName}\'s make-up in "${m.batchName}" on ${makeupDayLabel(m.makeupDate)}?'),
+            'Cancel ${m.studentName}\'s make-up in "${m.batchName}" on ${makeupDayLabel(m.makeupDate)}? The missed class goes back to the list.'),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(d, false),
@@ -267,28 +378,48 @@ class _StudentMakeupsTabState extends State<_StudentMakeupsTab>
     if (mounted) setState(() => _busy = null);
   }
 
+  List<MakeupOwed> get _filtered {
+    final n = _q.text.trim().toLowerCase();
+    return (_owed ?? const <MakeupOwed>[]).where((o) {
+      if (_course.isNotEmpty && !o.courses.contains(_course)) return false;
+      if (n.isEmpty) return true;
+      return '${o.studentName} ${o.userId ?? ''} ${o.phone ?? ''} ${o.batches.join(' ')}'
+          .toLowerCase()
+          .contains(n);
+    }).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final absences = _absences;
+    final owed = _owed;
     final arranged = _arranged;
+    final courses = {for (final o in owed ?? const <MakeupOwed>[]) ...o.courses}
+        .toList()
+      ..sort();
+    final list = _filtered;
+    final byDate = <String, List<StudentMakeup>>{};
+    for (final m in arranged ?? const <StudentMakeup>[]) {
+      byDate.putIfAbsent(m.makeupDate ?? '', () => []).add(m);
+    }
+    final dates = byDate.keys.toList()..sort();
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 110),
         children: [
-          if (_loading && absences != null)
+          if (_loading && owed != null)
             const Padding(
               padding: EdgeInsets.only(bottom: 8),
               child: LinearProgressIndicator(minHeight: 2),
             ),
-          if (absences == null && _loading)
+          if (owed == null && _loading)
             const Padding(
               padding: EdgeInsets.all(40),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (_error != null && absences == null)
+          else if (_error != null && owed == null)
             DashPanel(
               border: AppColors.error.withValues(alpha: 0.3),
               child: Row(
@@ -301,28 +432,101 @@ class _StudentMakeupsTabState extends State<_StudentMakeupsTab>
               ),
             )
           else ...[
-            _heading('Absent — needs a make-up', absences?.length ?? 0),
+            _heading('Students who need make-ups', owed?.length ?? 0),
             const SizedBox(height: 4),
-            Text('Absences in the last 30 days. Arrange a class in any batch.',
+            Text(
+                'One card per student with all their missed classes. Plan them in one go, or tick several and arrange them together.',
                 style: AppTextStyles.caption
                     .copyWith(color: AppColors.textSecondary)),
-            const SizedBox(height: 8),
-            if ((absences ?? const []).isEmpty)
-              _empty(Icons.task_alt_rounded, 'No absences waiting for a make-up.')
+            const SizedBox(height: 10),
+            if ((owed ?? const []).isNotEmpty) ...[
+              TextField(
+                controller: _q,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(
+                  hintText: 'Search name, ID, phone or batch',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _q.text.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () => setState(_q.clear)),
+                  filled: true,
+                  fillColor: Colors.white,
+                  isDense: true,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+              if (courses.length > 1) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 40,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      _courseChip('All courses', ''),
+                      for (final c in courses) _courseChip(c, c),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+            ],
+            if ((owed ?? const []).isEmpty)
+              _empty(Icons.task_alt_rounded, 'No missed classes waiting for a make-up.')
+            else if (list.isEmpty)
+              _empty(Icons.search_off_rounded, 'Nobody matches.')
             else
-              for (final a in absences!) _absenceCard(a),
+              for (final o in list) _owedCard(o),
             const SizedBox(height: 18),
-            _heading('Arranged', arranged?.length ?? 0),
+            _heading('Arranged — coming up', arranged?.length ?? 0),
             const SizedBox(height: 8),
-            if ((arranged ?? const []).isEmpty)
-              _empty(studentMakeupIcon, 'No student make-ups arranged.')
+            if (dates.isEmpty)
+              _empty(studentMakeupIcon, 'No make-ups arranged.')
             else
-              for (final m in arranged!) _arrangedCard(m),
+              for (final d in dates) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 6, 4, 6),
+                  child: Text(
+                      '${makeupDayLabel(d)} · ${byDate[d]!.length}'.toUpperCase(),
+                      style: AppTextStyles.caption.copyWith(
+                          color: AppColors.textSecondary,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5)),
+                ),
+                DashPanel(
+                  border: studentMakeupColor.withValues(alpha: 0.25),
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < byDate[d]!.length; i++) ...[
+                        if (i > 0)
+                          Divider(
+                              height: 1,
+                              color: AppColors.textHint.withValues(alpha: 0.2)),
+                        _arrangedRow(byDate[d]![i]),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
           ],
         ],
       ),
     );
   }
+
+  Widget _courseChip(String label, String value) => Padding(
+        padding: const EdgeInsets.only(right: 6),
+        child: ChoiceChip(
+          label: Text(label),
+          selected: _course == value,
+          onSelected: (_) => setState(() => _course = value),
+          selectedColor: AppColors.primary.withValues(alpha: 0.15),
+        ),
+      );
 
   Widget _heading(String text, int n) => Row(
         children: [
@@ -349,118 +553,171 @@ class _StudentMakeupsTabState extends State<_StudentMakeupsTab>
         ),
       );
 
-  Widget _absenceCard(MakeupAbsence a) => Padding(
-        padding: const EdgeInsets.only(bottom: 10),
-        child: DashPanel(
-          padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
-          child: Row(
-            children: [
-              const Icon(Icons.cancel_outlined, color: AppColors.error),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(a.studentName,
-                        style: AppTextStyles.labelLarge
-                            .copyWith(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Absent ${makeupDayLabel(a.date)} · ${a.batchName}',
-                      style: AppTextStyles.caption
-                          .copyWith(color: AppColors.textSecondary),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: () => _arrange(
-                  studentId: a.studentId,
-                  studentName: a.studentName,
-                  courseId: a.courseId,
-                  missedSessionId: a.sessionId,
-                  missedDate: a.date,
-                  subtitle:
-                      'Absent ${makeupDayLabel(a.date)} · ${a.batchName}',
-                ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.primary,
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                ),
-                child: const Text('Arrange'),
-              ),
-            ],
-          ),
+  Widget _chip(String text, Color color) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(6),
         ),
+        child: Text(text,
+            style: TextStyle(
+                fontSize: 11, fontWeight: FontWeight.w600, color: color)),
       );
 
-  Widget _arrangedCard(StudentMakeup m) {
-    final busy = _busy == m.id;
-    final t = _timing(m.startTime, m.endTime);
+  Widget _owedCard(MakeupOwed o) {
+    final picked = _picked.contains(o.studentId);
+    void toggle() => _setPicked(
+        () => picked ? _picked.remove(o.studentId) : _picked.add(o.studentId));
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: DashPanel(
-        border: studentMakeupColor.withValues(alpha: 0.3),
-        padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        border: picked ? AppColors.primary : null,
+        padding: const EdgeInsets.fromLTRB(4, 8, 12, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Padding(
-              padding: EdgeInsets.only(top: 2),
-              child: Icon(studentMakeupIcon, color: studentMakeupColor),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
+            InkWell(
+              onTap: toggle,
+              borderRadius: BorderRadius.circular(10),
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(m.studentName,
-                      style: AppTextStyles.labelLarge
-                          .copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${makeupDayLabel(m.makeupDate)}${t.isEmpty ? '' : ', $t'} · ${m.batchName}',
-                    style: AppTextStyles.bodySmall.copyWith(
-                        color: AppColors.textPrimary,
-                        fontWeight: FontWeight.w600),
-                  ),
-                  if (m.missedDate != null)
-                    Text(
-                      'For ${makeupDayLabel(m.missedDate)}${m.missedBatch == null ? '' : ' · ${m.missedBatch}'}',
-                      style: AppTextStyles.caption
-                          .copyWith(color: AppColors.textSecondary),
+                  Checkbox(value: picked, onChanged: (_) => toggle()),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(o.studentName,
+                              style: AppTextStyles.labelLarge
+                                  .copyWith(fontWeight: FontWeight.w700)),
+                          if (o.userId != null || o.phone != null)
+                            Text(
+                                [o.userId, o.phone]
+                                    .whereType<String>()
+                                    .join(' · '),
+                                style: AppTextStyles.caption
+                                    .copyWith(color: AppColors.textSecondary)),
+                          Text(
+                              [o.courses.join(', '), o.batches.join(', ')]
+                                  .where((s) => s.isNotEmpty)
+                                  .join(' · '),
+                              style: AppTextStyles.caption
+                                  .copyWith(color: AppColors.textSecondary)),
+                        ],
+                      ),
                     ),
-                  if (m.note != null)
-                    Text(m.note!,
-                        style: AppTextStyles.caption
-                            .copyWith(color: AppColors.textSecondary)),
+                  ),
+                  const SizedBox(width: 8),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.error.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text('${o.missedCount} missed',
+                          style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.error)),
+                    ),
+                  ),
                 ],
               ),
             ),
-            if (m.isScheduled)
-              busy
-                  ? const Padding(
-                      padding: EdgeInsets.all(12),
-                      child: SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2)),
-                    )
-                  : IconButton(
-                      tooltip: 'Cancel make-up',
-                      icon: const Icon(Icons.close_rounded,
-                          color: AppColors.error),
-                      onPressed: () => _cancel(m),
-                    )
-            else
-              Padding(
-                padding: const EdgeInsets.all(8),
-                child: Text(m.statusLabel, style: AppTextStyles.caption),
+            Padding(
+              padding: const EdgeInsets.only(left: 12, top: 6),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final m in o.missed)
+                    _chip(makeupDayLabel(m.date), AppColors.error),
+                  if (o.arrangedCount > 0)
+                    _chip('${o.arrangedCount} already arranged',
+                        studentMakeupColor),
+                ],
               ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 12, top: 10),
+              child: FilledButton.icon(
+                onPressed: () => _plan(o),
+                icon: const Icon(Icons.event_repeat_rounded, size: 20),
+                label: const Text('Plan make-ups'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  minimumSize: const Size.fromHeight(46),
+                ),
+              ),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _arrangedRow(StudentMakeup m) {
+    final busy = _busy == m.id;
+    final t = _timing(m.startTime, m.endTime);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+      child: Row(
+        children: [
+          const Icon(studentMakeupIcon, color: studentMakeupColor),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${m.studentName} → ${m.batchName}${t.isEmpty ? '' : ' · $t'}',
+                  style: AppTextStyles.bodyMedium
+                      .copyWith(fontWeight: FontWeight.w700),
+                ),
+                Text(
+                  [
+                    m.missedDate != null
+                        ? 'For ${makeupDayLabel(m.missedDate)}${m.missedBatch == null ? '' : ' · ${m.missedBatch}'}'
+                        : 'Not tied to a missed class',
+                    if (m.teacherName != null) m.teacherName!,
+                  ].join(' · '),
+                  style: AppTextStyles.caption
+                      .copyWith(color: AppColors.textSecondary),
+                ),
+                if (m.note != null)
+                  Text(m.note!,
+                      style: AppTextStyles.caption
+                          .copyWith(color: AppColors.textSecondary)),
+              ],
+            ),
+          ),
+          if (m.isScheduled)
+            busy
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2)),
+                  )
+                : TextButton(
+                    onPressed: () => _cancel(m),
+                    style: TextButton.styleFrom(
+                        foregroundColor: AppColors.error,
+                        minimumSize: const Size(0, 44)),
+                    child: const Text('Cancel'),
+                  )
+          else
+            Padding(
+              padding: const EdgeInsets.all(8),
+              child: Text(m.statusLabel, style: AppTextStyles.caption),
+            ),
+        ],
       ),
     );
   }

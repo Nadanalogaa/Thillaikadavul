@@ -895,6 +895,38 @@ class ApiClient {
         options: Options(validateStatus: (_) => true));
   }
 
+  /// Students who owe make-ups, one row each with all their missed classes.
+  Future<Response> getStudentMakeupsOwed() {
+    return _dio.get(ApiEndpoints.studentMakeupsOwed,
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// Classes that suit every one of [studentIds] (holidays, cancelled days,
+  /// their own batches, clashes and full batches already left out).
+  Future<Response> getStudentMakeupOptionsFor(List<int> studentIds,
+      {int? courseId, int? teacherId, int days = 28}) {
+    return _dio.get(ApiEndpoints.studentMakeupOptions,
+        queryParameters: {
+          'student_ids': studentIds.join(','),
+          if (courseId != null) 'course_id': courseId,
+          if (teacherId != null) 'teacher_id': teacherId,
+          'days': days,
+        },
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// Arrange several make-ups at once. Each item: student_id, student_name,
+  /// missed_session_id, batch_id, date. Families get one message each.
+  Future<Response> arrangeStudentMakeupsBulk(List<Map<String, dynamic>> items,
+      {String? note}) {
+    return _dio.post(ApiEndpoints.studentMakeupsBulk,
+        data: {
+          'items': items,
+          if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
+        },
+        options: Options(validateStatus: (_) => true));
+  }
+
   Future<Response> cancelStudentMakeup(int id) {
     return _dio.delete(ApiEndpoints.studentMakeup(id),
         options: Options(validateStatus: (_) => true));

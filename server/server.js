@@ -8708,6 +8708,11 @@ Please review and approve this registration in the admin panel.`;
             const guests = new Map((await pool.query(
                 `SELECT batch_id, to_char(makeup_date, 'YYYY-MM-DD') AS d, COUNT(*)::int AS n FROM student_makeups
                   WHERE status <> 'cancelled' AND makeup_date BETWEEN $1 AND $2 GROUP BY 1, 2`, [today, until])).rows.map(r => [`${r.batch_id}:${r.d}`, r.n]));
+            // Classes any of these students is already booked into as a make-up.
+            const booked = new Set(ids.length ? (await pool.query(
+                `SELECT batch_id, to_char(makeup_date, 'YYYY-MM-DD') AS d FROM student_makeups
+                  WHERE status <> 'cancelled' AND student_id = ANY($1::int[]) AND makeup_date BETWEEN $2 AND $3`,
+                [ids, today, until])).rows.map(r => `${r.batch_id}:${r.d}`) : []);
             // The students' own batches (to skip them and to avoid clashes).
             const own = batches.filter(b => (Array.isArray(b.student_ids) ? b.student_ids.map(Number) : []).some(x => ids.includes(x)));
             const mins = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
@@ -8718,7 +8723,7 @@ Please review and approve this registration in the admin panel.`;
                 const busy = own.map(b => slotOnDay(b, d)).filter(Boolean).map(sl => [mins(sl.start_time), mins(sl.end_time)]);
                 for (const b of batches) {
                     const sl = slotOnDay(b, d);
-                    if (!sl || cancelled.has(`${b.id}:${d}`)) continue;
+                    if (!sl || cancelled.has(`${b.id}:${d}`) || booked.has(`${b.id}:${d}`)) continue;
                     const end = hhmm(sl.end_time || sl.start_time);
                     if (i === 0 && end && end <= time) continue;
                     const members = Array.isArray(b.student_ids) ? b.student_ids.map(Number) : [];

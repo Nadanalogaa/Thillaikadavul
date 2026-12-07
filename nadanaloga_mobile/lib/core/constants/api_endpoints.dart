@@ -137,6 +137,8 @@ class ApiEndpoints {
   static const String studentMakeups = '$apiPrefix/student-makeups';
   static const String studentMakeupAbsences = '$apiPrefix/student-makeups/absences';
   static const String studentMakeupOptions = '$apiPrefix/student-makeups/options';
+  static const String studentMakeupsOwed = '$apiPrefix/student-makeups/owed';
+  static const String studentMakeupsBulk = '$apiPrefix/student-makeups/bulk';
   static String studentMakeup(int id) => '$apiPrefix/student-makeups/$id';
   // Students who registered themselves and wait for an admin to approve.
   static const String adminSignups = '$apiPrefix/admin/signups';
