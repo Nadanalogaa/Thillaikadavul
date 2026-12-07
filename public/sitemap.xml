@@ -75,22 +75,6 @@
     <priority>0.70</priority>
   </url>
 
-  <!-- Phonics -->
-  <url>
-    <loc>https://nadanaloga.com/courses/phonics</loc>
-    <lastmod>2025-10-01</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.70</priority>
-  </url>
-
-  <!-- Abacus -->
-  <url>
-    <loc>https://nadanaloga.com/courses/abacus</loc>
-    <lastmod>2025-10-01</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.70</priority>
-  </url>
-
   <!-- About Us -->
   <url>
     <loc>https://nadanaloga.com/about</loc>
@@ -153,6 +137,33 @@
     <lastmod>2025-10-01</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.25</priority>
+  </url>
+
+
+  <!-- Online-class landing pages (ads and search) -->
+  <url>
+    <loc>https://nadanaloga.com/online-bharatanatyam-classes</loc>
+    <lastmod>2026-12-07</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.95</priority>
+  </url>
+  <url>
+    <loc>https://nadanaloga.com/online-carnatic-vocal-classes</loc>
+    <lastmod>2026-12-07</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.90</priority>
+  </url>
+  <url>
+    <loc>https://nadanaloga.com/online-classes-for-nri</loc>
+    <lastmod>2026-12-07</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.90</priority>
+  </url>
+  <url>
+    <loc>https://nadanaloga.com/online-classes-india</loc>
+    <lastmod>2026-12-07</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
   </url>
 
 </urlset>

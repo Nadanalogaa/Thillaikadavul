@@ -42,7 +42,12 @@ const AnimatedFooter: React.FC = () => {
         { text: 'Bharatanatyam Classes', to: '/courses' },
         { text: 'Classical Dance for Adults', to: '/courses' },
         { text: 'Carnatic Vocal', to: '/courses/classical-vocal' },
-        { text: 'Performance Workshops', to: '/performance-workshops' }
+        { text: 'Performance Workshops', to: '/performance-workshops' },
+        { text: 'Online classes', isHeader: true },
+        { text: 'Online Bharatanatyam', to: '/online-bharatanatyam-classes' },
+        { text: 'Online Carnatic Vocal', to: '/online-carnatic-vocal-classes' },
+        { text: 'Online classes across India', to: '/online-classes-india' },
+        { text: 'Online classes for NRIs', to: '/online-classes-for-nri' }
       ]
     },
     {
@@ -63,12 +68,12 @@ const AnimatedFooter: React.FC = () => {
       items: [
         { text: 'Head Office Branch:', isHeader: true },
         { icon: <MapPin className="w-4 h-4" />, text: 'Plot no3, VIT Serasa Ave,\nbeside VIT College Ponmar,\nChennai 600127', multiline: true },
-        { icon: <Mail className="w-4 h-4" />, text: 'nadanalogaa@gmail.com' },
+        { icon: <Mail className="w-4 h-4" />, text: 'nadanaloga2026@gmail.com' },
         { icon: <Phone className="w-4 h-4" />, text: '+91 95668 66588', isPhone: true },
         { icon: <Phone className="w-4 h-4" />, text: '+91 90929 08888', isPhone: true },
         { text: 'Branches:', isHeader: true },
         { icon: <MapPin className="w-4 h-4" />, text: '4th St, Ayyappa Nagar,\nSadasivam Nagar,\nSembakkam Chennai 600064', multiline: true },
-        { icon: <Mail className="w-4 h-4" />, text: 'nadanalogaa@gmail.com' },
+        { icon: <Mail className="w-4 h-4" />, text: 'nadanaloga2026@gmail.com' },
         { icon: <Phone className="w-4 h-4" />, text: '+91 95668 66588', isPhone: true },
         { icon: <Phone className="w-4 h-4" />, text: '+91 78458 66588', isPhone: true }
       ]
@@ -212,7 +217,7 @@ const AnimatedFooter: React.FC = () => {
             {[
               { icon: <Users className="w-8 h-8" />, value: '500+', label: 'Happy Students' },
               { icon: <Music className="w-8 h-8" />, value: '15+', label: 'Courses Offered' },
-              { icon: <Heart className="w-8 h-8" />, value: '20+', label: 'Years of Excellence' },
+              { icon: <Heart className="w-8 h-8" />, value: '18+', label: 'Years · Since 2008' },
               { icon: <Youtube className="w-8 h-8" />, value: '50+', label: 'Performances' }
             ].map((stat, index) => (
               <motion.div

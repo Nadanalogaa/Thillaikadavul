@@ -452,6 +452,11 @@ const DemoBookingsManagementPage: React.FC = () => {
                                     {booking.country}
                                   </span>
                                 )}
+                                {booking.leadSource && (
+                                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700" title={[booking.leadDetail, booking.landingPage].filter(Boolean).join(' · ')}>
+                                    via {booking.leadSource}
+                                  </span>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -613,6 +618,7 @@ const DemoBookingsManagementPage: React.FC = () => {
                       ['Phone', selectedBooking.phoneNumber],
                       ['Email', selectedBooking.email],
                       ['Country', selectedBooking.country],
+                      ['Came from', [selectedBooking.leadSource, selectedBooking.leadDetail, selectedBooking.landingPage && `page ${selectedBooking.landingPage}`].filter(Boolean).join(' · ')],
                       ['Preferred', [selectedBooking.preferredDate, selectedBooking.preferredTime].filter(Boolean).join(' ')],
                       ['Booked on', `${formatBookedDate(selectedBooking.createdAt)}, ${formatBookedTime(selectedBooking.createdAt)}`],
                       ['Demo on', [formatDemoDate(selectedBooking.scheduledDate), formatDemoTime(selectedBooking.scheduledTime)].filter(Boolean).join(', ')],

@@ -72,6 +72,10 @@ import PhonicsPage from './pages/courses/PhonicsPage';
 import InstrumentPage from './pages/courses/InstrumentPage';
 import AdultsPage from './pages/courses/AdultsPage';
 import WesternPage from './pages/courses/WesternPage';
+import OnlineBharatanatyamPage from './pages/online/OnlineBharatanatyamPage';
+import OnlineCarnaticVocalPage from './pages/online/OnlineCarnaticVocalPage';
+import OnlineClassesIndiaPage from './pages/online/OnlineClassesIndiaPage';
+import OnlineClassesNRIPage from './pages/online/OnlineClassesNRIPage';
 
 // New Admin Pages
 import EventsManagementPage from './pages/admin/EventsManagementPage';
@@ -272,6 +276,10 @@ function App() {
             <Route path="/courses/instrument" element={<InstrumentPage />} />
             <Route path="/courses/adults" element={<AdultsPage />} />
             <Route path="/courses/western" element={<WesternPage />} />
+            <Route path="/online-bharatanatyam-classes" element={<OnlineBharatanatyamPage />} />
+            <Route path="/online-carnatic-vocal-classes" element={<OnlineCarnaticVocalPage />} />
+            <Route path="/online-classes-india" element={<OnlineClassesIndiaPage />} />
+            <Route path="/online-classes-for-nri" element={<OnlineClassesNRIPage />} />
             <Route path="/team" element={<TeamPage />} />
             <Route path="/gallery" element={<GalleryPage />} />
             <Route path="/faq" element={<FAQPage />} />

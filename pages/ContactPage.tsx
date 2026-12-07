@@ -44,7 +44,7 @@ const ContactPage: React.FC = () => {
       name: "Main Branch",
       address: "Plot no3, VIT Serasa avenue, beside VIT College Ponmar, Mambakkam, Chennai, Tamil Nadu 600127",
       phone: "+91 95668 66588, +91 95668 66538",
-      email: "nadanalogaa@gmail.com",
+      email: "nadanaloga2026@gmail.com",
       hours: "Mon - Sat: 9:00 AM - 8:00 PM",
       mapUrl: "https://maps.google.com/?q=Nadanaloga+Mambakkam+VIT+avenue",
       features: ['All Courses Available', 'Main Studio', 'Performance Hall', 'Parking Available']
@@ -53,7 +53,7 @@ const ContactPage: React.FC = () => {
       name: "Sembakkam Branch",
       address: "4th St, Ayyappa Nagar, Sadasivam Nagar, Sembakkam Chennai, Tamil Nadu 600064",
       phone: "+91 95668 66588, +91 78458 66588",
-      email: "nadanalogaa@gmail.com",
+      email: "nadanaloga2026@gmail.com",
       hours: "Mon - Sat: 9:00 AM - 7:00 PM",
       mapUrl: "https://maps.google.com/?q=Nadanaloga+Sembakkam",
       features: ['Dance & Music', 'Modern Facilities', 'Easy Access', 'Student Parking']
@@ -72,8 +72,8 @@ const ContactPage: React.FC = () => {
       icon: Mail,
       title: "Email Us",
       description: "Send us a message",
-      value: "nadanalogaa@gmail.com",
-      action: "mailto:nadanalogaa@gmail.com"
+      value: "nadanaloga2026@gmail.com",
+      action: "mailto:nadanaloga2026@gmail.com"
     },
     {
       icon: MessageCircle,

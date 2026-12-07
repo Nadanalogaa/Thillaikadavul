@@ -352,7 +352,7 @@ const StudentPortalInfoPage: React.FC = () => {
                 Support: +91 95668 66588
               </motion.a>
               <motion.a
-                href="mailto:nadanalogaa@gmail.com"
+                href="mailto:nadanaloga2026@gmail.com"
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 className="border-2 border-white text-white px-8 py-3 rounded-lg font-semibold hover:bg-white hover:text-purple-600 transition-all duration-300"

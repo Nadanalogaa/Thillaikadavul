@@ -37,7 +37,7 @@ const RefundPolicyPage: React.FC = () => {
     {
       title: 'How to request a refund',
       points: [
-        <>Contact the academy office with the student's name and the receipt number (for example NDA-R-000123). You can reach us at <a className="text-indigo-600 dark:text-indigo-400 underline" href="mailto:nadanalogaa@gmail.com">nadanalogaa@gmail.com</a> or through the details on our <Link className="text-indigo-600 dark:text-indigo-400 underline" to="/contact">Contact page</Link>.</>,
+        <>Contact the academy office with the student's name and the receipt number (for example NDA-R-000123). You can reach us at <a className="text-indigo-600 dark:text-indigo-400 underline" href="mailto:nadanaloga2026@gmail.com">nadanaloga2026@gmail.com</a> or through the details on our <Link className="text-indigo-600 dark:text-indigo-400 underline" to="/contact">Contact page</Link>.</>,
       ],
     },
   ];

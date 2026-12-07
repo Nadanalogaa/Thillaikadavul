@@ -136,7 +136,7 @@ export const FAQ_DATA: FAQItem[] = [
     },
     {
         question: "Can I take a trial class?",
-        answer: "Yes, we offer a paid trial class for most of our courses. This allows prospective students to experience our teaching style and class environment before committing to a full term. Please contact us to schedule a trial session."
+        answer: "Yes. We offer a free 30-minute demo class, in person or online, so your child can experience our teaching style before joining. Use \"Book a free demo\" on the website or message us on WhatsApp to pick a time."
     },
     {
         question: "What is the difference between online and offline classes?",

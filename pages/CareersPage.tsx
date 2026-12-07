@@ -304,7 +304,7 @@ const CareersPage: React.FC = () => {
             </p>
             <div className="flex flex-wrap justify-center gap-4">
               <motion.a
-                href="mailto:nadanalogaa@gmail.com?subject=Career Inquiry"
+                href="mailto:nadanaloga2026@gmail.com?subject=Career Inquiry"
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 className="bg-white text-purple-600 px-8 py-3 rounded-lg font-semibold shadow-lg hover:shadow-xl transition-all duration-300 flex items-center"

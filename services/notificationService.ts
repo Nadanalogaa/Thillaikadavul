@@ -610,7 +610,7 @@ What happens next?
 ✅ You'll receive a calendar invitation with demo class details
 
 If you have any questions in the meantime, feel free to contact us:
-📧 Email: nadanalogaa@gmail.com
+📧 Email: nadanaloga2026@gmail.com
 📞 Phone: [Your phone number]
 
 We look forward to introducing you to the beautiful world of classical dance and arts!

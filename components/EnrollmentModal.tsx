@@ -1,3 +1,4 @@
+import { leadSourceLine, trackLead } from '../utils/leadSource';
 import { useBotGuard } from '../utils/botGuard';
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -79,7 +80,8 @@ const EnrollmentModal: React.FC<EnrollmentModalProps> = ({ isOpen, onClose, cour
       }) }).catch(() => null);
     try {
       await send('nadanaloga2026@gmail.com', `New enrolment request – ${courseLabel}`,
-        `New course enrolment request\n\nCourse: ${courseLabel}\nFrom card: ${courseTitle}\n\nLearner: ${form.name}\nEmail: ${form.email}\nPhone: ${form.phone}\nDate of birth: ${form.dateOfBirth}\nCity: ${form.location}\nPreferred: ${mode}\n\nSubmitted ${new Date().toLocaleString('en-IN')} through the Nadanaloga website.`, 'Admin');
+        `New course enrolment request\n\nCourse: ${courseLabel}\nFrom card: ${courseTitle}\n\nLearner: ${form.name}\nEmail: ${form.email}\nPhone: ${form.phone}\nDate of birth: ${form.dateOfBirth}\nCity: ${form.location}\nPreferred: ${mode}\n\nSubmitted ${new Date().toLocaleString('en-IN')} through the Nadanaloga website.\nCame from: ${leadSourceLine()}`, 'Admin');
+      trackLead('enrol_request', { course: courseLabel });
       setDone(true);
       setTimeout(() => { onClose(); }, 3500);
     } finally { setBusy(false); }

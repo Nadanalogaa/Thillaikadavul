@@ -18,7 +18,7 @@ import {
   Phone,
   Mail
 } from 'lucide-react';
-import { MessageCircle } from 'lucide-react';
+import { MessageCircle, Globe } from 'lucide-react';
 import { NAV_LINKS } from '../constants';
 import type { User } from '../types';
 import { UserRole } from '../types';
@@ -101,7 +101,8 @@ const Header: React.FC<HeaderProps> = ({ currentUser, onLogout, onLoginClick }) 
     { name: 'Drawing', path: '/courses/drawing', icon: <Palette className="w-4 h-4" /> },
     { name: 'Class for Adults', path: '/courses/adults', icon: <Users className="w-4 h-4" /> },
     { name: 'Performance Workshops', path: '/performance-workshops', icon: <Trophy className="w-4 h-4" /> },
-    { name: 'Instrument', path: '/courses/instrument', icon: <Guitar className="w-4 h-4" /> }
+    { name: 'Instrument', path: '/courses/instrument', icon: <Guitar className="w-4 h-4" /> },
+    { name: 'Online Classes', path: '/online-bharatanatyam-classes', icon: <Globe className="w-4 h-4" /> }
   ];
 
   const socialLinks = [
@@ -358,7 +359,7 @@ const Header: React.FC<HeaderProps> = ({ currentUser, onLogout, onLoginClick }) 
                     <button
                       onClick={() => setIsCoursesDropdownOpen(!isCoursesDropdownOpen)}
                       className={`${theme === 'dark' ? 'text-gray-200 hover:text-indigo-400' : 'text-gray-700 hover:text-indigo-600'} transition-all duration-300 font-medium text-sm relative flex items-center gap-1 ${
-                        location.pathname.startsWith('/courses') || location.pathname === '/private-class' || location.pathname === '/performance-workshops'
+                        location.pathname.startsWith('/courses') || location.pathname.startsWith('/online-') || location.pathname === '/private-class' || location.pathname === '/performance-workshops'
                           ? `${theme === 'dark' ? 'text-indigo-400' : 'text-indigo-600'} after:absolute after:bottom-[-8px] after:left-0 after:right-0 after:h-0.5 after:bg-gradient-to-r after:from-indigo-600 after:to-purple-600`
                           : ''
                       }`}
@@ -501,7 +502,7 @@ const Header: React.FC<HeaderProps> = ({ currentUser, onLogout, onLoginClick }) 
                       <button
                         onClick={() => setIsMobileCoursesOpen(!isMobileCoursesOpen)}
                         className={`w-full text-left py-2 px-3 rounded-lg transition-all duration-200 font-medium text-sm flex items-center justify-between ${
-                          location.pathname.startsWith('/courses') || location.pathname === '/private-class' || location.pathname === '/performance-workshops'
+                          location.pathname.startsWith('/courses') || location.pathname.startsWith('/online-') || location.pathname === '/private-class' || location.pathname === '/performance-workshops'
                             ? `${theme === 'dark' ? 'text-indigo-400 bg-gray-800' : 'text-indigo-600 bg-indigo-50'}`
                             : `${theme === 'dark' ? 'text-gray-200 hover:text-indigo-400 hover:bg-gray-800' : 'text-gray-700 hover:text-indigo-600 hover:bg-indigo-50'}`
                         }`}

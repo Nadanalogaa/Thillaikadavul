@@ -403,6 +403,10 @@ async function startServer() {
         // When an admin sent the one-tap WhatsApp acknowledgement / confirmation.
         if (await addColumn('demo_bookings', 'ack_whatsapp_at', 'TIMESTAMPTZ')) successCount++; else failCount++;
         if (await addColumn('demo_bookings', 'confirm_whatsapp_at', 'TIMESTAMPTZ')) successCount++; else failCount++;
+        // Where each enquiry came from (Google Ads, Instagram, search…) and its first page.
+        if (await addColumn('demo_bookings', 'lead_source', 'VARCHAR(60)')) successCount++; else failCount++;
+        if (await addColumn('demo_bookings', 'lead_detail', 'VARCHAR(200)')) successCount++; else failCount++;
+        if (await addColumn('demo_bookings', 'landing_page', 'VARCHAR(120)')) successCount++; else failCount++;
         if (await addColumn('book_materials', 'created_at', 'TIMESTAMP DEFAULT NOW()')) successCount++; else failCount++;
         if (await addColumn('book_materials', 'updated_at', 'TIMESTAMP DEFAULT NOW()')) successCount++; else failCount++;
         if (await addColumn('notices', 'created_at', 'TIMESTAMP DEFAULT NOW()')) successCount++; else failCount++;
@@ -9840,10 +9844,13 @@ Please review and approve this registration in the admin panel.`;
             if (!isAdminUser(req) && isBotSubmission(req, { name: student_name || parent_name, email, phone, country, kind: 'demo booking' })) {
                 return res.status(201).json({ id: 0, student_name, course, status: 'pending' });
             }
+            const leadSource = String(req.body.lead_source || '').slice(0, 60) || null;
+            const leadDetail = String(req.body.lead_detail || '').slice(0, 200) || null;
+            const landingPage = String(req.body.landing_page || '').slice(0, 120) || null;
             const result = await pool.query(
-                `INSERT INTO demo_bookings (student_name, parent_name, email, phone, course, preferred_date, preferred_time, location, notes, country, status)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending') RETURNING *`,
-                [student_name, parent_name, email, phone, course, preferred_date, preferred_time, location, notes, country || null]
+                `INSERT INTO demo_bookings (student_name, parent_name, email, phone, course, preferred_date, preferred_time, location, notes, country, status, lead_source, lead_detail, landing_page)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11, $12, $13) RETURNING *`,
+                [student_name, parent_name, email, phone, course, preferred_date, preferred_time, location, notes, country || null, leadSource, leadDetail, landingPage]
             );
             res.status(201).json(result.rows[0]);
 
@@ -9856,7 +9863,7 @@ Please review and approve this registration in the admin panel.`;
                         createNotificationForUser(
                             admin.id,
                             'New Demo Booking',
-                            `New demo booking from "${name}"${course ? ` for ${course}` : ''}.`,
+                            `New demo booking from "${name}"${course ? ` for ${course}` : ''}${country ? ` (${country})` : ''}${leadSource ? ` · via ${leadSource}` : ''}.`,
                             'Info'
                         );
                     }
@@ -12223,9 +12230,61 @@ Please review and approve this registration in the admin panel.`;
         res.status(404).json({ message: `Unknown API endpoint: ${req.method} /api${req.path}` });
     });
 
+    // Each marketing page gets its own title, description and link preview in
+    // the HTML itself: the site is one app, so without this Google results and
+    // WhatsApp/Facebook link previews showed the homepage text for every page.
+    const PAGE_META = {
+        '/online-bharatanatyam-classes': {
+            title: 'Online Bharatanatyam Classes for Kids & Adults | Live Classes Worldwide – Nadanaloga',
+            description: 'Learn Bharatanatyam online in live interactive classes with Nadanaloga Fine Arts Academy (since 2008). Beginner to advanced, kids and adults, flexible timings for India, USA, UK, UAE, Singapore. Book a free 30-minute demo.',
+        },
+        '/online-carnatic-vocal-classes': {
+            title: 'Online Carnatic Vocal Classes | Live Carnatic Music Lessons Worldwide – Nadanaloga',
+            description: 'Live online Carnatic vocal classes with Nadanaloga Fine Arts Academy: voice culture, shruti, swaras, ragas, varnams and kritis. Kids and adults, beginner to advanced. Book a free 30-minute demo.',
+        },
+        '/online-classes-india': {
+            title: 'Online Bharatanatyam & Carnatic Vocal Classes in India | Tamil Nadu & All States – Nadanaloga',
+            description: 'Live online Bharatanatyam and Carnatic vocal classes for families across India – Coimbatore, Madurai, Trichy, Salem, Bengaluru, Hyderabad and more. Since 2008. Book a free 30-minute demo.',
+        },
+        '/online-classes-for-nri': {
+            title: 'Bharatanatyam & Carnatic Classes Online for NRI Families | USA, UK, Canada, UAE – Nadanaloga',
+            description: 'Keep your culture alive, wherever you live. Live online Bharatanatyam and Carnatic vocal classes for Indian families abroad, timed for your time zone, billed in your currency. Book a free 30-minute demo.',
+        },
+    };
+    let indexHtmlCache = { mtime: 0, html: '' };
+    const indexHtml = () => {
+        const file = path.join(distPath, 'index.html');
+        const mtime = fs.statSync(file).mtimeMs;
+        if (mtime !== indexHtmlCache.mtime) indexHtmlCache = { mtime, html: fs.readFileSync(file, 'utf8') };
+        return indexHtmlCache.html;
+    };
+    const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
     // Catch-all handler: send back React's index.html file for any non-API routes
     app.get('*', (req, res) => {
-        res.sendFile(path.join(distPath, 'index.html'));
+        const clean = req.path.replace(/\/+$/, '') || '/';
+        const meta = PAGE_META[clean];
+        // Admin and app pages need no search treatment.
+        if (/^\/(admin|dashboard|parent|teacher|app)(\/|$)/.test(clean)) return res.sendFile(path.join(distPath, 'index.html'));
+        try {
+            // Every public page names ITSELF as the canonical address (it was
+            // the homepage for all, telling Google the course pages were copies).
+            const url = `https://nadanaloga.com${clean === '/' ? '/' : clean}`;
+            let html = indexHtml()
+                .replace(/(<meta\s+property="og:url"\s+content=")[^"]*(")/, `$1${url}$2`)
+                .replace(/(<link\s+rel="canonical"\s+href=")[^"]*(")/, `$1${url}$2`);
+            if (meta) html = html
+                .replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(meta.title)}</title>`)
+                .replace(/(<meta\s+name="description"\s+content=")[^"]*(")/, `$1${esc(meta.description)}$2`)
+                .replace(/(<meta\s+property="og:title"\s+content=")[^"]*(")/, `$1${esc(meta.title)}$2`)
+                .replace(/(<meta\s+property="og:description"\s+content=")[^"]*(")/, `$1${esc(meta.description)}$2`)
+                .replace(/(<meta\s+name="twitter:title"\s+content=")[^"]*(")/, `$1${esc(meta.title)}$2`)
+                .replace(/(<meta\s+name="twitter:description"\s+content=")[^"]*(")/, `$1${esc(meta.description)}$2`);
+            res.set('Cache-Control', 'no-cache');
+            res.type('html').send(html);
+        } catch (e) {
+            res.sendFile(path.join(distPath, 'index.html'));
+        }
     });
 
     // Global error handler — return JSON instead of HTML for API errors

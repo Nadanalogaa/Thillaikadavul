@@ -69,7 +69,7 @@ const Footer: React.FC = () => {
           <div>
             <h4 className={`font-semibold ${theme === 'dark' ? 'text-gray-100' : 'text-white'}`}>Connect</h4>
             <div className={`mt-4 space-y-2 ${theme === 'dark' ? 'text-gray-300' : 'text-gray-300'}`}>
-               <p>Email: contact@nadanaloga.com</p>
+               <p>Email: nadanaloga2026@gmail.com</p>
                <p>Phone: +91 12345 67890</p>
             </div>
             <div className="mt-6">

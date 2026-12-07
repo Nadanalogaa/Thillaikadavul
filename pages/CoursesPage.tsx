@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useInView } from 'react-intersection-observer';
-import { ArrowRight, BookOpen, Target, Award } from 'lucide-react';
+import { ArrowRight, BookOpen, Target, Award, Globe } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useTheme } from '../contexts/ThemeContext';
 import EnrollmentModal from '../components/EnrollmentModal';
 import { COURSE_CARDS } from '../components/modern/courseCards';
@@ -134,6 +135,31 @@ const CoursesPage: React.FC = () => {
               From traditional arts to modern skills, our comprehensive course catalog offers something for every learner.
             </p>
           </motion.div>
+
+          {/* Live online classes */}
+          <div className="mb-10 rounded-2xl bg-white dark:bg-gray-800 shadow-md p-5 sm:p-6 flex flex-col md:flex-row md:items-center gap-4">
+            <div className="flex items-center gap-3 md:flex-1">
+              <div className="w-11 h-11 rounded-xl bg-gradient-to-r from-indigo-600 to-purple-600 text-white flex items-center justify-center flex-shrink-0">
+                <Globe className="w-5 h-5" />
+              </div>
+              <div>
+                <p className="font-bold text-gray-900 dark:text-white">Live online classes</p>
+                <p className="text-sm text-gray-600 dark:text-gray-300">Learn from home, anywhere in India or abroad, with a free 30-minute demo.</p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[
+                { text: 'Bharatanatyam', to: '/online-bharatanatyam-classes' },
+                { text: 'Carnatic Vocal', to: '/online-carnatic-vocal-classes' },
+                { text: 'Across India', to: '/online-classes-india' },
+                { text: 'For NRIs', to: '/online-classes-for-nri' },
+              ].map((l) => (
+                <Link key={l.to} to={l.to} className="px-3 py-1.5 rounded-full text-sm font-medium bg-indigo-50 dark:bg-gray-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-gray-600 transition-colors">
+                  {l.text}
+                </Link>
+              ))}
+            </div>
+          </div>
 
           {/* Courses Grid */}
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">

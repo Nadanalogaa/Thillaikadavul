@@ -73,7 +73,7 @@ const PrivacyPolicyPage: React.FC = () => {
       title: "Contact Information",
       content: [
         "If you have questions about this Privacy Policy or wish to exercise your rights, please contact us:",
-        "Email: nadanalogaa@gmail.com",
+        "Email: nadanaloga2026@gmail.com",
         "Phone: +91 95668 66588, +91 90929 08888",
         "Address: Plot no3, VIT Serasa Ave, beside VIT College Ponmar, Chennai 600127"
       ]

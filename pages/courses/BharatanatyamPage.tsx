@@ -332,7 +332,7 @@ const BharatanatyamPage: React.FC = () => {
                 Call: +91 95668 66588
               </motion.a>
               <motion.a
-                href="mailto:nadanalogaa@gmail.com?subject=Bharatanatyam Classes Inquiry"
+                href="mailto:nadanaloga2026@gmail.com?subject=Bharatanatyam Classes Inquiry"
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 className="border-2 border-white text-white px-8 py-3 rounded-lg font-semibold hover:bg-white hover:text-purple-600 transition-all duration-300 flex items-center"

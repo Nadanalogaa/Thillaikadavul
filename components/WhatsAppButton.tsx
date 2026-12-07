@@ -1,4 +1,5 @@
 
+import { trackLead } from '../utils/leadSource';
 import React, { useState } from 'react';
 import { WhatsAppIcon, SendIcon, XIcon } from './icons';
 
@@ -12,6 +13,7 @@ const WhatsAppButton: React.FC = () => {
     if (message.trim() === '') return;
     const encodedMessage = encodeURIComponent(message);
     const whatsappUrl = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodedMessage}`;
+    trackLead('whatsapp_click');
     window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
     setMessage('');
     setIsChatOpen(false);

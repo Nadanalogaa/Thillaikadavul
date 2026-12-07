@@ -3,6 +3,9 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
+import { captureLeadSource } from './utils/leadSource';
+
+captureLeadSource();
 
 const rootElement = document.getElementById('root');
 if (!rootElement) {

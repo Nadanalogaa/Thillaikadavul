@@ -1,3 +1,4 @@
+import { getLeadSource, trackLead } from './utils/leadSource';
 import { setAdminRole } from './utils/adminRole';
 import type { User, ContactFormData, Course, DashboardStats, Notification, Batch, FeeStructure, Invoice, PaymentDetails, StudentEnrollment, Event, GradeExam, BookMaterial, Notice, Location, DemoBooking, EventNotification, EventImage, Household, HouseholdFees, FeeRoster, FeeRosterParams, FamilyDue, CollectCashResult, FeeReceipt, ReverseReceiptResult } from './types';
 import { UserRole, ClassPreference, InvoiceStatus } from './types';
@@ -4168,6 +4169,9 @@ const mapDemoBooking = (row: any): DemoBooking => ({
   scheduledDate: row.scheduled_date || undefined,
   scheduledTime: row.scheduled_time || undefined,
   ackWhatsappAt: row.ack_whatsapp_at || undefined,
+  leadSource: row.lead_source || undefined,
+  leadDetail: row.lead_detail || undefined,
+  landingPage: row.landing_page || undefined,
   confirmWhatsappAt: row.confirm_whatsapp_at || undefined,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -4200,13 +4204,15 @@ export const createDemoBooking = async (bookingData: {
       preferred_date: null,
       preferred_time: null,
       location: null,
-      notes: bookingData.message || null
+      notes: bookingData.message || null,
+      ...(() => { const s = getLeadSource(); return { lead_source: s.source, lead_detail: s.detail, landing_page: s.landing }; })(),
     })
   });
 
   if (!response.ok) {
     throw new Error('Failed to submit demo booking. Please try again.');
   }
+  trackLead('demo_booking', { course: bookingData.courseName, country: bookingData.country });
 
   // Emails (confirmation to parent + notification to admin) and in-app admin
   // notifications are sent SERVER-SIDE by POST /api/demo-bookings.

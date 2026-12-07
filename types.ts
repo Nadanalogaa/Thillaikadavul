@@ -55,6 +55,10 @@ export interface DemoBooking {
     /** Demo slot the admin set when confirming (YYYY-MM-DD / HH:MM). */
     scheduledDate?: string;
     scheduledTime?: string;
+    /** Where the enquiry came from (Google Ads, Instagram, Google search…) and its first page. */
+    leadSource?: string;
+    leadDetail?: string;
+    landingPage?: string;
     /** When the one-tap WhatsApp acknowledgement / confirmation was opened. */
     ackWhatsappAt?: string;
     confirmWhatsappAt?: string;

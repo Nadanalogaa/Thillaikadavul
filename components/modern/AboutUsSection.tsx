@@ -29,9 +29,9 @@ const AboutUsSection: React.FC = () => {
     },
     {
       icon: <BookOpen className="w-8 h-8" />,
-      title: 'Years of Excellence',
-      description: 'Preserving and teaching traditional Indian classical arts for over two decades',
-      count: '20+'
+      title: 'Years Since 2008',
+      description: 'Teaching traditional Indian classical arts in Chennai since 2008',
+      count: '18+'
     }
   ];
 

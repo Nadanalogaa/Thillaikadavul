@@ -244,7 +244,7 @@ const TermsOfServicePage: React.FC = () => {
               If you have any questions or concerns about these Terms of Service, please contact us:
             </p>
             <div className={`space-y-2 ${theme === 'dark' ? 'text-gray-300' : 'text-gray-700'}`}>
-              <p>Email: nadanalogaa@gmail.com</p>
+              <p>Email: nadanaloga2026@gmail.com</p>
               <p>Phone: +91 95668 66588, +91 90929 08888</p>
               <p>Address: Plot no3, VIT Serasa Ave, beside VIT College Ponmar, Chennai 600127</p>
             </div>
