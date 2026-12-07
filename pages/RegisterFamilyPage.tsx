@@ -195,6 +195,10 @@ const RegisterFamilyPage: React.FC<{ onLoginNeeded: (email: string) => void }> =
 
                 {/* The form */}
                 <form onSubmit={submit} noValidate className="space-y-5">
+                    <Link to="/register/teacher" className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 transition-colors hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200 dark:hover:bg-amber-900/30">
+                        <span>Are you a teacher? <span className="font-semibold underline">Apply to teach with us</span></span>
+                        <span aria-hidden="true" className="text-lg leading-none">&rarr;</span>
+                    </Link>
                     <section className={`${card} p-5 sm:p-6`}>
                         <h2 className={`text-lg font-semibold ${strong}`}>You</h2>
                         <p className={`mt-0.5 text-sm ${muted}`}>The parent or guardian — or yourself, if you are the one learning.</p>
@@ -319,7 +323,7 @@ const RegisterFamilyPage: React.FC<{ onLoginNeeded: (email: string) => void }> =
                         <p className={`mt-3 text-center text-xs ${muted}`}>Address, photo and other details can be added later in your profile.</p>
                     </section>
 
-                    <p className={`pb-6 text-center text-sm ${muted}`}>Are you a teacher? <Link to="/register/teacher" className="font-semibold text-indigo-600 hover:underline dark:text-indigo-300">Apply to teach with us</Link></p>
+                    <div className="pb-6" />
                 </form>
             </div>
         </div>
