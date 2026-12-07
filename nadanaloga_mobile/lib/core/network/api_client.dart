@@ -1119,11 +1119,14 @@ class ApiClient {
     required int userId,
     required String fcmToken,
     required String deviceType,
+    int? appBuild,
   }) {
     return _dio.post(ApiEndpoints.fcmTokens, data: {
       'user_id': userId,
       'fcm_token': fcmToken,
       'device_type': deviceType,
+      // Lets the server tell only out-of-date phones about a new version.
+      if (appBuild != null) 'app_build': appBuild,
     });
   }
 

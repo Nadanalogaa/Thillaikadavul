@@ -1,0 +1,7 @@
+# What is new in this version. One line per point, shown the first time the
+# app opens after an update and in the "Nadanaloga was updated" notification.
+# Rewrite this for every release. Lines starting with # are ignored.
+Update the app with one tap, without leaving it
+A short note after every update telling you what changed
+The app now asks before anything is deleted or changed, and tells you when it is saved
+Clearer fee figures for the academy: who has paid and who has not, month by month

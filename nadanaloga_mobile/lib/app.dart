@@ -83,8 +83,10 @@ class _NadanalogaAppState extends State<NadanalogaApp> {
           duration: const Duration(seconds: 4),
           behavior: SnackBarBehavior.floating,
           action: SnackBarAction(
-            label: 'View',
-            onPressed: () => _openFromNotification(notification.title),
+            label: message.data['type'] == 'app_update' ? 'Update' : 'View',
+            onPressed: () => message.data['type'] == 'app_update'
+                ? UpdateGate.updateRequested.value++
+                : _openFromNotification(notification.title),
           ),
         ),
       );
@@ -93,6 +95,11 @@ class _NadanalogaAppState extends State<NadanalogaApp> {
 
   void _handleMessageOpenedApp(RemoteMessage message) {
     debugPrint('[FCM] App opened from notification: ${message.messageId}');
+    // "A new version is ready": start the update instead of opening a list.
+    if (message.data['type'] == 'app_update') {
+      UpdateGate.updateRequested.value++;
+      return;
+    }
     // Give a cold start a moment to sign in and build its first screen.
     Future.delayed(const Duration(milliseconds: 1200), () {
       _openFromNotification(

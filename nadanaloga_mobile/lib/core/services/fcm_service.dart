@@ -1,5 +1,6 @@
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import '../network/api_client.dart';
 
@@ -15,6 +16,16 @@ class FcmService {
   int? _currentUserId;
 
   FcmService({required ApiClient apiClient}) : _apiClient = apiClient;
+
+  /// This app's build number, sent with the token.
+  Future<int?> _appBuild() async {
+    try {
+      final b = int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
+      return b > 0 ? b : null;
+    } catch (_) {
+      return null;
+    }
+  }
 
   /// Get the current FCM token
   Future<String?> getToken() async {
@@ -43,6 +54,7 @@ class FcmService {
         userId: userId,
         fcmToken: token,
         deviceType: deviceType,
+        appBuild: await _appBuild(),
       );
 
       if (response.statusCode == 201) {
@@ -72,6 +84,7 @@ class FcmService {
           userId: _currentUserId!,
           fcmToken: newToken,
           deviceType: deviceType,
+          appBuild: await _appBuild(),
         );
         debugPrint('[FCM] Refreshed token registered');
       } catch (e) {

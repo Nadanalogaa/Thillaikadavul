@@ -4423,7 +4423,8 @@ export const getAppSettings = async (): Promise<AppVersionSettings> => {
   return response.json();
 };
 
-export const saveAppSettings = async (settings: Partial<AppVersionSettings>): Promise<AppVersionSettings> => {
+/** `update_push_sent`: Android phones on an older build that were just told a new version is ready. */
+export const saveAppSettings = async (settings: Partial<AppVersionSettings>): Promise<AppVersionSettings & { update_push_sent?: number }> => {
   const response = await fetch('/api/app-settings', {
     method: 'PUT',
     credentials: 'include',

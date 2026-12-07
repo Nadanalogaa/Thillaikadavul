@@ -49,9 +49,12 @@ const AppUpdatePage: React.FC = () => {
     setSaving(true);
     setError(null);
     try {
-      setForm({ ...BLANK, ...(await saveAppSettings(form)) });
+      const { update_push_sent: pushed, ...rest } = await saveAppSettings(form);
+      setForm({ ...BLANK, ...rest });
       setSaved(true);
-      toast.success('App settings saved successfully');
+      toast.success(pushed
+        ? `App settings saved. ${pushed} Android phone${pushed === 1 ? '' : 's'} on an older version got an update notification.`
+        : 'App settings saved successfully');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save.');
       toastError(err, 'Could not save.');
@@ -100,7 +103,7 @@ const AppUpdatePage: React.FC = () => {
             <label className={label} htmlFor="latest">Latest build number</label>
             <input id="latest" type="number" min={0} value={form.android_latest_build}
               onChange={e => set('android_latest_build', e.target.value)} className="form-input w-full text-sm" />
-            <p className="mt-1 text-xs text-gray-400">Shows a dismissible “Update” banner below this.</p>
+            <p className="mt-1 text-xs text-gray-400">Phones below this see an “Update” banner, and get one push notification when you raise this number.</p>
           </div>
           <div className="col-span-6 sm:col-span-2">
             <label className={label} htmlFor="minimum">Minimum build number</label>
@@ -123,7 +126,7 @@ const AppUpdatePage: React.FC = () => {
         </h2>
         <div className="space-y-3">
           <div>
-            <label className={label} htmlFor="msg">Message (optional)</label>
+            <label className={label} htmlFor="msg">Message on the banner and the notification (optional)</label>
             <textarea id="msg" rows={2} value={form.update_message}
               onChange={e => set('update_message', e.target.value)}
               placeholder="Teachers can now mark attendance and share what was taught in class."
@@ -214,8 +217,9 @@ const AppUpdatePage: React.FC = () => {
 
       <p className="text-xs text-gray-500 dark:text-gray-400">
         After publishing a release, set the latest build number to the one you uploaded
-        (“1.0.4+5” means build <strong>5</strong>). Most phones update by themselves; this reaches
-        the rest.
+        (“1.0.4+5” means build <strong>5</strong>). Most phones update by themselves and then show
+        “Nadanaloga was updated” with what is new; this reaches the rest. The push can be switched
+        off under Notification settings → App.
       </p>
     </form>
   );

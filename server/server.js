@@ -430,6 +430,9 @@ async function startServer() {
                         UNIQUE(user_id, fcm_token)
                     )
                 `);
+                // Which app build the device runs, so an "update available"
+                // push only goes to phones that are behind.
+                await client.query('ALTER TABLE user_fcm_tokens ADD COLUMN IF NOT EXISTS app_build INTEGER');
                 console.log('[DB] ✓ Ensured user_fcm_tokens table exists');
             } catch (error) {
                 console.error('[DB] ✗ Failed to create user_fcm_tokens table:', error.message);
@@ -1626,6 +1629,7 @@ async function startServer() {
         { key: 'content.material',         group: 'Academy news', label: 'New study material' },
         { key: 'content.grade_exam',       group: 'Academy news', label: 'Grade exam' },
         { key: 'content.holiday',          group: 'Academy news', label: 'Holiday announced', detail: 'When the admin adds or changes a school holiday.' },
+        { key: 'app.update_available',     group: 'App',          label: 'New app version is ready', detail: 'Push only, to Android phones still on an older version, when you raise the latest build in App update.' },
     ];
     const NOTIFICATION_EVENT_KEYS = new Set(NOTIFICATION_EVENTS.map(e => e.key));
     // An event with no saved setting: in the app and as a push, not by email.
@@ -7076,6 +7080,58 @@ Please review and approve this registration in the admin panel.`;
         return out;
     };
 
+    // Apps before this build never told the server which build they run, so a
+    // phone with no build on record is on something older than this.
+    const FIRST_BUILD_REPORTING_ITSELF = 25;
+
+    /**
+     * Push "a new version is ready" to Android phones still on an older build.
+     * Sent once per build number, and only if Admin -> Notification settings
+     * allows it. Returns how many phones it reached (0 when nothing was sent).
+     */
+    const notifyAppUpdate = async (settings) => {
+        const latest = Number(settings.android_latest_build) || 0;
+        if (latest <= 0 || !firebaseMessaging) return 0;
+        const done = await pool.query(`SELECT value FROM app_settings WHERE key = 'android_update_push_build'`);
+        if ((Number(done.rows[0]?.value) || 0) >= latest) return 0;
+        if (!(await channelsFor('app.update_available')).push) return 0;
+
+        const { rows } = await pool.query(
+            `SELECT DISTINCT fcm_token FROM user_fcm_tokens
+              WHERE is_active = true AND device_type = 'android'
+                AND (app_build < $1 OR (app_build IS NULL AND $1 >= $2))`,
+            [latest, FIRST_BUILD_REPORTING_ITSELF]
+        );
+        await pool.query(
+            `INSERT INTO app_settings (key, value, updated_at) VALUES ('android_update_push_build', $1, NOW())
+             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+            [String(latest)]
+        );
+        const name = String(settings.android_version_name || '').trim();
+        const title = name ? `Nadanaloga ${name} is ready` : 'A new version of Nadanaloga is ready';
+        const body = String(settings.update_message || '').trim() || 'Tap to update the app.';
+        const tokens = rows.map(r => r.fcm_token);
+        let sent = 0;
+        for (let i = 0; i < tokens.length; i += 500) {
+            const chunk = tokens.slice(i, i + 500);
+            const response = await firebaseMessaging.sendEachForMulticast({
+                tokens: chunk,
+                notification: { title, body },
+                data: { type: 'app_update', build: String(latest) },
+                android: { priority: 'high', notification: { sound: 'default', channelId: 'nadanaloga_notifications' } },
+            });
+            sent += response.successCount;
+            response.responses.forEach((resp, idx) => {
+                const code = resp.error && resp.error.code;
+                if (code === 'messaging/invalid-registration-token' || code === 'messaging/registration-token-not-registered') {
+                    pool.query('UPDATE user_fcm_tokens SET is_active = false WHERE fcm_token = $1', [chunk[idx]]).catch(() => {});
+                }
+            });
+        }
+        console.log(`[AppUpdate] build ${latest}: push sent to ${sent} of ${tokens.length} Android phones`);
+        return sent;
+    };
+
     // Public: the app asks this before anyone has signed in.
     app.get('/api/app-version', async (req, res) => {
         try {
@@ -7117,7 +7173,13 @@ Please review and approve this registration in the admin panel.`;
                     [k, String(body[k] ?? ''), req.session.user?.id || null]
                 );
             }
-            res.json(await readAppSettings(APP_VERSION_KEYS));
+            const saved = await readAppSettings(APP_VERSION_KEYS);
+            let pushed = 0;
+            if (keys.includes('android_latest_build')) {
+                try { pushed = await notifyAppUpdate(saved); }
+                catch (e) { console.error('[AppUpdate] push failed:', e.message); }
+            }
+            res.json({ ...saved, update_push_sent: pushed });
         } catch (error) {
             console.error('Error saving app settings:', error);
             res.status(500).json({ message: 'Server error saving app settings.' });
@@ -11834,12 +11896,16 @@ Please review and approve this registration in the admin panel.`;
             if (!user_id || !fcm_token) {
                 return res.status(400).json({ message: 'user_id and fcm_token are required.' });
             }
+            const build = Number.parseInt(req.body.app_build, 10);
+            const appBuild = Number.isFinite(build) && build > 0 ? build : null;
             const result = await pool.query(
-                `INSERT INTO user_fcm_tokens (user_id, fcm_token, device_type, is_active)
-                 VALUES ($1, $2, $3, true)
-                 ON CONFLICT (user_id, fcm_token) DO UPDATE SET is_active = true, created_at = NOW()
+                `INSERT INTO user_fcm_tokens (user_id, fcm_token, device_type, is_active, app_build)
+                 VALUES ($1, $2, $3, true, $4)
+                 ON CONFLICT (user_id, fcm_token) DO UPDATE
+                   SET is_active = true, created_at = NOW(),
+                       app_build = COALESCE(EXCLUDED.app_build, user_fcm_tokens.app_build)
                  RETURNING *`,
-                [user_id, fcm_token, device_type || 'unknown']
+                [user_id, fcm_token, device_type || 'unknown', appBuild]
             );
             res.status(201).json(result.rows[0]);
         } catch (error) {
