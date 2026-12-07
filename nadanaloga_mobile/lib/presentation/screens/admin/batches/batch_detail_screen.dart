@@ -11,6 +11,7 @@ import '../../../../di/injection_container.dart';
 import '../../../widgets/batch_views.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/user_avatar.dart';
+import 'batch_fees_section.dart';
 import 'student_picker_sheet.dart';
 import 'transfer_student_sheet.dart';
 
@@ -39,6 +40,9 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
 
   /// A change is being saved; actions are disabled meanwhile.
   bool _busy = false;
+
+  /// Showing the Fees view instead of the student list.
+  bool _showFees = false;
 
   @override
   void initState() {
@@ -277,7 +281,7 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
               )
             : null,
       ),
-      floatingActionButton: _batch == null
+      floatingActionButton: _batch == null || _showFees
           ? null
           : FloatingActionButton.extended(
               onPressed: _busy ? null : _addStudents,
@@ -322,7 +326,29 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
             Text('Batch fee ₹${b.monthlyFee!.toStringAsFixed(0)}/month — everyone here pays this, whatever their grade.',
                 style: AppTextStyles.bodyMedium.copyWith(color: AppColors.success, fontWeight: FontWeight.w600)),
           ],
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
+          SegmentedButton<bool>(
+            segments: [
+              ButtonSegment(
+                  value: false,
+                  icon: const Icon(Icons.people_outline),
+                  label: Text('Students (${_students.length})')),
+              const ButtonSegment(
+                  value: true,
+                  icon: Icon(Icons.currency_rupee),
+                  label: Text('Fees')),
+            ],
+            selected: {_showFees},
+            onSelectionChanged: (v) => setState(() => _showFees = v.first),
+          ),
+          const SizedBox(height: 16),
+          if (_showFees)
+            BatchFeesSection(
+              batchId: b.id,
+              courseId: b.courseId,
+              students: _students,
+            )
+          else ...[
           Row(
             children: [
               Expanded(
@@ -357,6 +383,7 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
             )
           else
             for (final s in _students) _studentCard(s),
+          ],
         ],
       ),
     );

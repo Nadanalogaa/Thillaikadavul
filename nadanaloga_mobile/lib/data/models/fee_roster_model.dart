@@ -122,6 +122,7 @@ class FeeRosterGrade {
 
 class FeeRosterBill {
   final int id;
+  final int? courseId;
   final String courseName;
   final double amount;
   final double? originalAmount;
@@ -153,6 +154,7 @@ class FeeRosterBill {
     this.proofTxn,
     this.proofSubmittedAt,
     required this.id,
+    this.courseId,
     required this.courseName,
     required this.amount,
     this.originalAmount,
@@ -168,6 +170,7 @@ class FeeRosterBill {
 
   factory FeeRosterBill.fromJson(Map<String, dynamic> j) => FeeRosterBill(
         id: _int(j['id']),
+        courseId: j['course_id'] == null ? null : _int(j['course_id']),
         courseName: _str(j['course_name']) ?? 'Fee',
         amount: _num(j['amount']),
         originalAmount: _numOrNull(j['original_amount']),

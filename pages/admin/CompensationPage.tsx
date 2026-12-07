@@ -3,6 +3,7 @@ import { Repeat } from 'lucide-react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import MakeupsPanel, { makeupDay, makeupTime } from '../../components/attendance/MakeupsPanel';
+import StudentMakeupPlanner from '../../components/attendance/StudentMakeupPlanner';
 import { useTheme } from '../../contexts/ThemeContext';
 import { cancelClass, scheduleMakeup } from '../../api';
 import { listBatches, listStudents, type AdminBatch, type AdminStudent } from '../../services/batchAdminApi';
@@ -234,101 +235,18 @@ const ArrangeDialog: React.FC<{ target: Target | null; onClose: () => void; onSa
 };
 
 const StudentMakeupsTab: React.FC = () => {
-    const { theme } = useTheme();
-    const dark = theme === 'dark';
-    const card = `rounded-xl border p-4 ${dark ? 'bg-gray-800 border-gray-700' : 'bg-white border-gray-200'}`;
-    const muted = dark ? 'text-gray-400' : 'text-gray-500';
-    const strong = dark ? 'text-white' : 'text-gray-900';
-    const outline = `rounded-md border px-3 py-1.5 text-sm font-medium ${dark ? 'border-gray-600 text-gray-200 hover:bg-gray-700' : 'border-gray-300 text-gray-700 hover:bg-gray-50'}`;
-
-    const [absences, setAbsences] = useState<Absence[] | null>(null);
-    const [arranged, setArranged] = useState<StudentMakeup[] | null>(null);
-    const [dialog, setDialog] = useState<{ target: Target | null } | null>(null);
-    const [error, setError] = useState('');
+    // Planned per student (see StudentMakeupPlanner); "any student" keeps the
+    // single-class dialog for a student with no recorded absence.
+    const [anyDialog, setAnyDialog] = useState(false);
+    const [refresh, setRefresh] = useState(0);
     const [notice, setNotice] = useState('');
-    const [busy, setBusy] = useState<number | null>(null);
-
-    const load = async () => {
-        try {
-            const [a, m] = await Promise.all([api('/api/student-makeups/absences'), api('/api/student-makeups?state=open')]);
-            setAbsences(a); setArranged(m);
-        } catch (e) { setError(e instanceof Error ? e.message : 'Could not load make-ups'); }
-    };
-    useEffect(() => { load(); }, []);
-
-    const cancel = async (m: StudentMakeup) => {
-        if (!window.confirm(`Cancel ${m.student_name}'s make-up in ${m.batch_name} on ${makeupDay(m.makeup_date)}?`)) return;
-        setBusy(m.id); setError(''); setNotice('');
-        try { await api(`/api/student-makeups/${m.id}`, { method: 'DELETE' }); setNotice('Make-up cancelled.'); await load(); }
-        catch (e) { setError(e instanceof Error ? e.message : 'Could not cancel the make-up'); }
-        finally { setBusy(null); }
-    };
-
     return (
-        <div className="space-y-4">
-            {error && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{error}</div>}
-            {notice && <div className="rounded-lg bg-green-50 p-3 text-sm text-green-800 dark:bg-green-900/20 dark:text-green-300">{notice}</div>}
-
-            <section className={card}>
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                        <h2 className={`font-semibold ${strong}`}>Absent — needs a make-up</h2>
-                        <p className={`text-xs ${muted}`}>Absences in the last 30 days with no make-up arranged yet.</p>
-                    </div>
-                    <button onClick={() => { setNotice(''); setDialog({ target: null }); }} className={outline}>Arrange for any student</button>
-                </div>
-                {absences === null ? <p className={`text-sm ${muted}`}>Loading…</p>
-                    : absences.length === 0 ? <p className={`text-sm ${muted}`}>No absences waiting for a make-up.</p> : (
-                    <ul className={`divide-y ${dark ? 'divide-gray-700' : 'divide-gray-100'}`}>
-                        {absences.map(a => (
-                            <li key={`${a.session_id}-${a.student_id}`} className="flex flex-wrap items-center justify-between gap-3 py-2">
-                                <div className="min-w-0">
-                                    <p className={`font-medium ${strong}`}>{a.student_name}{a.user_id && <span className={`ml-2 text-xs font-normal ${muted}`}>{a.user_id}</span>}</p>
-                                    <p className={`text-xs ${muted}`}>Missed {makeupDay(a.date)} · {a.batch_name}{a.course_name ? ` · ${a.course_name}` : ''}</p>
-                                </div>
-                                <button onClick={() => { setNotice(''); setDialog({ target: { student_id: a.student_id, student_name: a.student_name, course_id: a.course_id ?? null, course_name: a.course_name, missed_session_id: a.session_id, missed_date: a.date, missed_batch: a.batch_name } }); }}
-                                    className="rounded-md bg-brand-primary px-3 py-1.5 text-sm font-medium text-white hover:bg-brand-dark">Arrange</button>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </section>
-
-            <section className={card}>
-                <h2 className={`mb-3 font-semibold ${strong}`}>Arranged</h2>
-                {arranged === null ? <p className={`text-sm ${muted}`}>Loading…</p>
-                    : arranged.length === 0 ? <p className={`text-sm ${muted}`}>No make-ups arranged.</p> : (
-                    <ul className={`divide-y ${dark ? 'divide-gray-700' : 'divide-gray-100'}`}>
-                        {arranged.map(m => (
-                            <li key={m.id} className="flex flex-wrap items-start justify-between gap-3 py-2">
-                                <div className="flex min-w-0 gap-3">
-                                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300"><Repeat className="h-4 w-4" /></span>
-                                    <div className="min-w-0">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <p className={`font-medium ${strong}`}>{m.student_name}</p>
-                                            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[m.status] || STATUS_STYLE.scheduled}`}>{STATUS_LABEL[m.status] || m.status}</span>
-                                        </div>
-                                        <p className={`text-sm ${strong}`}>Joins {m.batch_name} · {makeupDay(m.makeup_date)}{m.start_time ? `, ${timeRange(m.start_time, m.end_time)}` : ''}</p>
-                                        <p className={`text-xs ${muted}`}>
-                                            {m.missed_date ? `For ${makeupDay(m.missed_date)}${m.missed_batch ? ` · ${m.missed_batch}` : ''}` : 'Not tied to a recorded absence'}
-                                            {m.teacher_name ? ` · Teacher ${m.teacher_name}` : ''}
-                                            {m.created_by_name ? ` · by ${m.created_by_name}` : ''}
-                                        </p>
-                                        {m.note && <p className={`text-xs ${muted}`}>Note: {m.note}</p>}
-                                    </div>
-                                </div>
-                                {m.status === 'scheduled' && (
-                                    <button onClick={() => cancel(m)} disabled={busy === m.id} className={outline}>{busy === m.id ? 'Cancelling…' : 'Cancel'}</button>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </section>
-
-            {dialog && (
-                <ArrangeDialog target={dialog.target} onClose={() => setDialog(null)}
-                    onSaved={msg => { setDialog(null); setNotice(msg); load(); }} />
+        <div className="space-y-3">
+            {notice && <div className="rounded-lg bg-green-50 p-3 text-sm text-green-800">{notice}</div>}
+            <StudentMakeupPlanner refreshKey={refresh} onAnyStudent={() => { setNotice(''); setAnyDialog(true); }} />
+            {anyDialog && (
+                <ArrangeDialog target={null} onClose={() => setAnyDialog(false)}
+                    onSaved={msg => { setAnyDialog(false); setNotice(msg); setRefresh(r => r + 1); }} />
             )}
         </div>
     );

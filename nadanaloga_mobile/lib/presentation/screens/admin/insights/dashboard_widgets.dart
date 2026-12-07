@@ -10,6 +10,10 @@ import 'more_insight_screens.dart';
 
 const _radius = 16.0;
 
+/// A rupee figure on the dashboard, or `₹ ••••` while amounts are hidden.
+String dashRupees(num? value, bool show) =>
+    show ? FeeFormat.rupees(value) : '₹ ••••';
+
 BoxDecoration _panel({Color? border}) => BoxDecoration(
       color: AppColors.surface,
       borderRadius: BorderRadius.circular(_radius),
@@ -334,8 +338,15 @@ class FeesPanel extends StatelessWidget {
   final FeeInsights fees;
   final List<TrendPoint> trend;
   final VoidCallback onTap;
+
+  /// Show the real amounts; false shows `₹ ••••` instead.
+  final bool showMoney;
   const FeesPanel(
-      {super.key, required this.fees, required this.trend, required this.onTap});
+      {super.key,
+      required this.fees,
+      required this.trend,
+      required this.onTap,
+      this.showMoney = false});
 
   @override
   Widget build(BuildContext context) {
@@ -345,14 +356,14 @@ class FeesPanel extends StatelessWidget {
     final chips = <Widget>[
       if (f.overdue > 0)
         InsightChip(
-            'Overdue ${FeeFormat.rupees(f.overdue)} · ${f.overdueStudents}',
+            'Overdue ${dashRupees(f.overdue, showMoney)} · ${f.overdueStudents}',
             color: AppColors.error,
             icon: Icons.warning_amber_rounded),
       if (f.verifyingBills > 0)
         InsightChip('Screenshots to check: ${f.verifyingBills}',
             color: AppColors.info, icon: Icons.image_outlined),
       if (f.olderDue > 0)
-        InsightChip('Older bills ${FeeFormat.rupees(f.olderDue)}',
+        InsightChip('Older bills ${dashRupees(f.olderDue, showMoney)}',
             color: AppColors.warning, icon: Icons.history),
     ];
     return DashPanel(
@@ -378,7 +389,7 @@ class FeesPanel extends StatelessWidget {
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
-              f.due > 0 ? '${FeeFormat.rupees(f.due)} due' : 'All paid',
+              f.due > 0 ? '${dashRupees(f.due, showMoney)} due' : 'All paid',
               style: AppTextStyles.h2.copyWith(
                   fontWeight: FontWeight.w700,
                   color: f.due > 0 ? AppColors.textPrimary : AppColors.success),
@@ -405,12 +416,12 @@ class FeesPanel extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text('Collected ${FeeFormat.rupees(f.collected)}',
+                child: Text('Collected ${dashRupees(f.collected, showMoney)}',
                     style: AppTextStyles.caption,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis),
               ),
-              Text('of ${FeeFormat.rupees(f.billed)}',
+              Text('of ${dashRupees(f.billed, showMoney)}',
                   style: AppTextStyles.caption),
             ],
           ),
@@ -422,7 +433,7 @@ class FeesPanel extends StatelessWidget {
             const SizedBox(height: 14),
             const Divider(height: 1),
             const SizedBox(height: 12),
-            TrendChart(points: trend),
+            TrendChart(points: trend, showMoney: showMoney),
           ],
         ],
       ),
@@ -433,9 +444,11 @@ class FeesPanel extends StatelessWidget {
 /// Paired bars per month (billed light, collected solid), plain widgets.
 class TrendChart extends StatelessWidget {
   final List<TrendPoint> points;
-  const TrendChart({super.key, required this.points});
+  final bool showMoney;
+  const TrendChart({super.key, required this.points, this.showMoney = true});
 
-  static String _short(num v) {
+  String _short(num v) {
+    if (!showMoney) return '₹ ••••';
     if (v >= 100000) {
       final l = v / 100000;
       return '₹${l.toStringAsFixed(l >= 10 ? 0 : 1)}L';
@@ -652,7 +665,12 @@ class _AttentionTile extends StatelessWidget {
 class ExtraBillsPanel extends StatelessWidget {
   final List<ExtraBillInsight> bills;
   final void Function(ExtraBillInsight) onTap;
-  const ExtraBillsPanel({super.key, required this.bills, required this.onTap});
+  final bool showMoney;
+  const ExtraBillsPanel(
+      {super.key,
+      required this.bills,
+      required this.onTap,
+      this.showMoney = false});
 
   @override
   Widget build(BuildContext context) {
@@ -667,7 +685,7 @@ class ExtraBillsPanel extends StatelessWidget {
               onTap: () => onTap(shown[i]),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                child: ExtraBillProgress(bill: shown[i]),
+                child: ExtraBillProgress(bill: shown[i], showMoney: showMoney),
               ),
             ),
           ],

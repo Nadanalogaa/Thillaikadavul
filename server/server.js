@@ -8649,31 +8649,52 @@ Please review and approve this registration in the admin panel.`;
 
     // Classes a student could join as a make-up: every batch's class in the
     // coming days (same course first), not on holidays or cancelled days.
+    // Classes a student (or several, arranged together) could join as a
+    // make-up: every batch's class in the coming weeks, same course first.
+    // Left out: holidays, cancelled days, the students' own batches, classes
+    // clashing with their own class times that day, and full batches.
     app.get('/api/student-makeups/options', ensureAdmin, async (req, res) => {
         try {
-            const studentId = Number(req.query.student_id);
-            const days = Math.min(30, Math.max(1, Number(req.query.days) || 14));
+            const ids = String(req.query.student_ids || req.query.student_id || '').split(',').map(Number).filter(Boolean);
+            const days = Math.min(42, Math.max(1, Number(req.query.days) || 21));
             const courseId = req.query.course_id ? Number(req.query.course_id) : null;
+            const teacherId = req.query.teacher_id ? Number(req.query.teacher_id) : null;
             const { date: today, time } = istNow();
+            const until = isoAddDays(today, days);
             const batches = await batchRowsWhere('true', []);
-            const hol = await holidaysIn(today, isoAddDays(today, days));
+            const hol = await holidaysIn(today, until);
             const cancelled = new Set((await pool.query(
                 `SELECT batch_id, to_char(session_date, 'YYYY-MM-DD') AS d FROM class_sessions WHERE status = 'cancelled' AND session_date BETWEEN $1 AND $2`,
-                [today, isoAddDays(today, days)])).rows.map(r => `${r.batch_id}:${r.d}`));
+                [today, until])).rows.map(r => `${r.batch_id}:${r.d}`));
+            const guests = new Map((await pool.query(
+                `SELECT batch_id, to_char(makeup_date, 'YYYY-MM-DD') AS d, COUNT(*)::int AS n FROM student_makeups
+                  WHERE status <> 'cancelled' AND makeup_date BETWEEN $1 AND $2 GROUP BY 1, 2`, [today, until])).rows.map(r => [`${r.batch_id}:${r.d}`, r.n]));
+            // The students' own batches (to skip them and to avoid clashes).
+            const own = batches.filter(b => (Array.isArray(b.student_ids) ? b.student_ids.map(Number) : []).some(x => ids.includes(x)));
+            const mins = (t) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
             const out = [];
             for (let i = 0; i <= days; i++) {
                 const d = isoAddDays(today, i);
                 if (hol.has(d)) continue;
+                const busy = own.map(b => slotOnDay(b, d)).filter(Boolean).map(sl => [mins(sl.start_time), mins(sl.end_time)]);
                 for (const b of batches) {
                     const sl = slotOnDay(b, d);
                     if (!sl || cancelled.has(`${b.id}:${d}`)) continue;
                     const end = hhmm(sl.end_time || sl.start_time);
                     if (i === 0 && end && end <= time) continue;
                     const members = Array.isArray(b.student_ids) ? b.student_ids.map(Number) : [];
-                    if (studentId && members.includes(studentId)) continue; // their own class
+                    if (ids.some(x => members.includes(x))) continue; // their own class
+                    const a = mins(sl.start_time), z = mins(sl.end_time);
+                    if (a != null && z != null && busy.some(([s0, e0]) => s0 != null && e0 != null && a < e0 && s0 < z)) continue; // clashes with their own class
+                    const extra = guests.get(`${b.id}:${d}`) || 0;
+                    const max = Number(b.max_students) || 0;
+                    if (max && members.length + extra + ids.length > max) continue; // full
                     out.push({ batch_id: Number(b.id), batch_name: b.batch_name, course_id: b.course_id ? Number(b.course_id) : null, course_name: b.course_name || null,
-                        teacher_name: b.teacher_name || null, mode: b.mode || null, date: d, day: isoWeekday(d), start_time: hhmm(sl.start_time), end_time: hhmm(sl.end_time),
-                        students: members.length, same_course: courseId ? Number(b.course_id) === courseId : false });
+                        teacher_id: b.teacher_id ? Number(b.teacher_id) : null, teacher_name: b.teacher_name || null, mode: b.mode || null,
+                        date: d, day: isoWeekday(d), start_time: hhmm(sl.start_time), end_time: hhmm(sl.end_time),
+                        students: members.length, makeup_guests: extra,
+                        same_course: courseId ? Number(b.course_id) === courseId : false,
+                        same_teacher: teacherId ? Number(b.teacher_id) === teacherId : false });
                 }
             }
             out.sort((a, c) => Number(c.same_course) - Number(a.same_course) || a.date.localeCompare(c.date) || a.start_time.localeCompare(c.start_time));
@@ -8681,6 +8702,101 @@ Please review and approve this registration in the admin panel.`;
         } catch (error) {
             console.error('Error listing make-up options:', error);
             res.status(500).json({ message: 'Server error listing classes.' });
+        }
+    });
+
+    // Who owes make-ups, one row per student with every missed class still
+    // to be made up (absent, not cancelled, no make-up arranged), most first.
+    app.get('/api/student-makeups/owed', ensureAdmin, async (req, res) => {
+        try {
+            const rows = (await pool.query(
+                `SELECT a.student_id, COALESCE(u.display_name, u.name) AS student_name, u.user_id, u.contact_number AS phone,
+                        s.id AS session_id, to_char(s.session_date, 'YYYY-MM-DD') AS date, s.batch_id, b.batch_name,
+                        b.course_id, c.name AS course_name, b.teacher_id, t.name AS teacher_name
+                   FROM attendance a JOIN class_sessions s ON s.id = a.session_id JOIN batches b ON b.id = s.batch_id
+                   JOIN users u ON u.id = a.student_id LEFT JOIN courses c ON c.id = b.course_id LEFT JOIN users t ON t.id = b.teacher_id
+                  WHERE a.status = 'absent' AND s.status <> 'cancelled' AND u.is_deleted = false
+                    AND NOT EXISTS (SELECT 1 FROM student_makeups m WHERE m.missed_session_id = s.id AND m.student_id = a.student_id AND m.status <> 'cancelled')
+                  ORDER BY s.session_date`)).rows;
+            const arranged = new Map((await pool.query(
+                `SELECT student_id, COUNT(*)::int AS n FROM student_makeups WHERE status = 'scheduled' GROUP BY student_id`)).rows.map(r => [Number(r.student_id), r.n]));
+            const by = new Map();
+            for (const r of rows) {
+                const k = Number(r.student_id);
+                if (!by.has(k)) by.set(k, { student_id: k, student_name: r.student_name, user_id: r.user_id, phone: r.phone, missed: [], courses: new Set(), batches: new Set() });
+                const g = by.get(k);
+                g.missed.push({ session_id: Number(r.session_id), date: r.date, batch_id: Number(r.batch_id), batch_name: r.batch_name,
+                    course_id: r.course_id ? Number(r.course_id) : null, course_name: r.course_name, teacher_id: r.teacher_id ? Number(r.teacher_id) : null, teacher_name: r.teacher_name });
+                if (r.course_name) g.courses.add(r.course_name);
+                g.batches.add(r.batch_name);
+            }
+            const out = [...by.values()].map(g => ({ ...g, courses: [...g.courses], batches: [...g.batches], missed_count: g.missed.length, arranged_count: arranged.get(g.student_id) || 0 }))
+                .sort((x, y) => y.missed_count - x.missed_count || String(x.student_name).localeCompare(String(y.student_name)));
+            res.json(out);
+        } catch (error) {
+            console.error('Error listing owed make-ups:', error);
+            res.status(500).json({ message: 'Server error listing make-ups owed.' });
+        }
+    });
+
+    // Arrange several make-ups at once — one student's missed classes, or one
+    // class for several students. Each family gets ONE message listing its
+    // dates; each teacher one message per batch and day.
+    app.post('/api/student-makeups/bulk', ensureAdmin, async (req, res) => {
+        try {
+            const items = Array.isArray(req.body?.items) ? req.body.items : [];
+            const note = String(req.body?.note || '').trim().slice(0, 300) || null;
+            if (!items.length) return res.status(400).json({ message: 'Choose at least one class.' });
+            const today = todayIso();
+            const done = [], failed = [];
+            for (const it of items) {
+                const studentId = Number(it.student_id), batchId = Number(it.batch_id), date = String(it.date || '');
+                const missedSessionId = it.missed_session_id ? Number(it.missed_session_id) : null;
+                const label = `${it.student_name || 'Student'} on ${date}`;
+                if (!studentId || !batchId || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today) { failed.push({ ...it, message: `${label}: invalid date or class.` }); continue; }
+                const batch = (await batchRowsWhere('b.id = $1', [batchId]))[0];
+                const sl = batch ? slotOnDay(batch, date) : null;
+                if (!batch || !sl) { failed.push({ ...it, message: `${label}: that batch has no class that day.` }); continue; }
+                let missed = { date: it.missed_date || null, batch_id: null };
+                if (missedSessionId) {
+                    const ms = (await pool.query(`SELECT batch_id, to_char(session_date, 'YYYY-MM-DD') AS d FROM class_sessions WHERE id = $1`, [missedSessionId])).rows[0];
+                    if (ms) missed = { date: ms.d, batch_id: Number(ms.batch_id) };
+                }
+                try {
+                    const row = (await pool.query(
+                        `INSERT INTO student_makeups (student_id, missed_session_id, missed_date, missed_batch_id, batch_id, makeup_date, note, created_by, created_by_name)
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+                        [studentId, missedSessionId, missed.date, missed.batch_id, batchId, date, note, req.session.user.id, req.session.user.name || 'Admin'])).rows[0];
+                    done.push({ id: row.id, student_id: studentId, batch, date, slot: sl, missed_date: missed.date });
+                } catch (e) {
+                    failed.push({ ...it, message: e.code === '23505' ? `${label}: already arranged in that class.` : `${label}: could not be saved.` });
+                }
+            }
+            res.json({ ok: done.length > 0, arranged: done.length, failed });
+            // One message per family, listing every make-up arranged now.
+            const byStudent = new Map();
+            for (const d of done) { if (!byStudent.has(d.student_id)) byStudent.set(d.student_id, []); byStudent.get(d.student_id).push(d); }
+            for (const [sid, list] of byStudent) {
+                const name = (await pool.query(`SELECT COALESCE(display_name, name) AS n FROM users WHERE id = $1`, [sid])).rows[0]?.n || 'Your child';
+                const lines = list.sort((a, b) => a.date.localeCompare(b.date)).map(d =>
+                    `${niceDay(d.date)}${d.slot.start_time ? `, ${niceTime(d.slot.start_time)}` : ''} with ${d.batch.batch_name}${d.missed_date ? ` (for ${niceDay(d.missed_date)})` : ''}`);
+                await notifyAboutStudent(sid, list.length > 1 ? `${list.length} make-up classes arranged` : 'Make-up class arranged',
+                    `${name}: ${lines.join('; ')}.`, 'attendance.class_off');
+            }
+            // One message per teacher, batch and day.
+            const byClass = new Map();
+            for (const d of done) { const k = `${d.batch.id}:${d.date}`; if (!byClass.has(k)) byClass.set(k, []); byClass.get(k).push(d); }
+            for (const list of byClass.values()) {
+                const b = list[0].batch;
+                if (!b.teacher_id) continue;
+                const names = [];
+                for (const d of list) names.push((await pool.query(`SELECT COALESCE(display_name, name) AS n FROM users WHERE id = $1`, [d.student_id])).rows[0]?.n || 'A student');
+                createNotificationForUser(b.teacher_id, 'Make-up students in your class',
+                    `${names.join(', ')} ${names.length > 1 ? 'join' : 'joins'} ${b.batch_name} on ${niceDay(list[0].date)} as a make-up. They are on your attendance list with a make-up mark.`, 'Info', 'attendance.class_off');
+            }
+        } catch (error) {
+            console.error('Error arranging make-ups:', error);
+            if (!res.headersSent) res.status(500).json({ message: 'Server error arranging the make-ups.' });
         }
     });
 

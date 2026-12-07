@@ -38,6 +38,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   String? _error;
   bool _loading = true;
 
+  /// Fee amounts stay hidden (`₹ ••••`) until the eye is tapped; not
+  /// remembered, so every visit starts hidden.
+  bool _showMoney = false;
+
   @override
   void initState() {
     super.initState();
@@ -299,10 +303,26 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             : _open('/admin/batches/${c.batchId}'),
       ),
       const SizedBox(height: 22),
-      const DashSectionTitle('Fees'),
+      Row(
+        children: [
+          const Expanded(child: DashSectionTitle('Fees')),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: IconButton(
+              tooltip: _showMoney ? 'Hide amounts' : 'Show amounts',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                  _showMoney ? Icons.visibility_off : Icons.visibility,
+                  color: AppColors.primary),
+              onPressed: () => setState(() => _showMoney = !_showMoney),
+            ),
+          ),
+        ],
+      ),
       FeesPanel(
         fees: d.fees,
         trend: d.trend,
+        showMoney: _showMoney,
         onTap: () => _open('/admin/insights/fees'),
       ),
       const SizedBox(height: 22),
@@ -433,7 +453,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           value: d.extraBills.length,
           context: d.extraBills.isEmpty
               ? 'None open'
-              : '${FeeFormat.rupees(d.extraBills.fold<num>(0, (s, b) => s + b.dueAmount))} due',
+              : '${dashRupees(d.extraBills.fold<num>(0, (s, b) => s + b.dueAmount), _showMoney)} due',
           alert: d.extraBills.any((b) => b.dueAmount > 0)
               ? AppColors.warning
               : null,
@@ -449,6 +469,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         ExtraBillsPanel(
           bills: d.extraBills,
+          showMoney: _showMoney,
           onTap: (b) => _openPage(ExtraBillDetailScreen(chargeId: b.id)),
         ),
       ],

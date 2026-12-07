@@ -419,7 +419,9 @@ class ExtraBillsInsightScreen extends StatelessWidget {
 /// Title, paid-of-bills bar and amounts for one extra bill.
 class ExtraBillProgress extends StatelessWidget {
   final ExtraBillInsight bill;
-  const ExtraBillProgress({super.key, required this.bill});
+  final bool showMoney;
+  const ExtraBillProgress(
+      {super.key, required this.bill, this.showMoney = true});
 
   @override
   Widget build(BuildContext context) {
@@ -452,8 +454,8 @@ class ExtraBillProgress extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           [
-            '${FeeFormat.rupees(b.paidAmount)} in',
-            if (b.dueAmount > 0) '${FeeFormat.rupees(b.dueAmount)} due',
+            '${showMoney ? FeeFormat.rupees(b.paidAmount) : '₹ ••••'} in',
+            if (b.dueAmount > 0) '${showMoney ? FeeFormat.rupees(b.dueAmount) : '₹ ••••'} due',
             if (b.dueDate != null) 'by ${insightDate(b.dueDate)}',
           ].join(' · '),
           style: AppTextStyles.caption,
