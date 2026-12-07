@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { BILLING_CURRENCIES } from '../PersonEditModal';
 import { isSuperAdmin } from '../../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../common/feedback';
 
 // Monthly fees for overseas families, per currency and course. A student whose
 // "Fees billed in" is set to a currency is billed from this list (the grade's
@@ -36,8 +37,10 @@ const OverseasFeesPanel: React.FC<{ courses: Course[]; grades: Grade[] }> = ({ c
 
     const save = async (e: React.FormEvent) => {
         e.preventDefault();
-        if (!courseId) { setMessage('Choose a course.'); return; }
-        if (!(Number(fee) > 0)) { setMessage('Enter the monthly fee.'); return; }
+        if (!courseId) { setMessage('Choose a course.'); toast.warning('Choose a course.'); return; }
+        if (!(Number(fee) > 0)) { setMessage('Enter the monthly fee.'); toast.warning('Enter the monthly fee.'); return; }
+        const existing = rows.find(r => r.currency === currency && String(r.course_id) === String(courseId) && String(r.grade_id ?? '') === String(gradeId || ''));
+        if (existing && !(await confirmDialog({ title: 'Save changes to this fee?', message: `The ${currency} fee for ${existing.course_name || 'this course'}${existing.grade_name ? ` · ${existing.grade_name}` : ''} changes from ${fmt(currency, existing.monthly_fee)} to ${fmt(currency, Number(fee))} a month. New bills from next month use it.`, confirmText: 'Save changes' }))) return;
         setBusy(true); setMessage(null);
         try {
             const r = await fetch('/api/overseas-fees', { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
@@ -46,14 +49,16 @@ const OverseasFeesPanel: React.FC<{ courses: Course[]; grades: Grade[] }> = ({ c
             if (!r.ok) throw new Error(d.message || 'Could not save.');
             setFee(''); setGradeId('');
             setMessage('Saved. New bills from next month use it; this month\'s bills are not changed.');
+            toast.success('New bills from next month use it; this month\'s bills are not changed.', 'Saved successfully');
             await load();
-        } catch (err) { setMessage(err instanceof Error ? err.message : 'Could not save.'); }
+        } catch (err) { setMessage(err instanceof Error ? err.message : 'Could not save.'); toastError(err, 'Could not save.'); }
         finally { setBusy(false); }
     };
     const remove = async (row: Row) => {
-        if (!window.confirm(`Remove the ${row.currency} fee for ${row.course_name}${row.grade_name ? ` · ${row.grade_name}` : ''}?`)) return;
+        if (!(await confirmDialog({ title: 'Remove overseas fee?', message: `The ${row.currency} fee for ${row.course_name}${row.grade_name ? ` · ${row.grade_name}` : ''} will be removed.`, confirmText: 'Remove', danger: true }))) return;
         const r = await fetch(`/api/overseas-fees/${row.id}`, { method: 'DELETE', credentials: 'include' });
-        if (!r.ok) { setMessage((await r.json().catch(() => ({}))).message || 'Could not remove.'); return; }
+        if (!r.ok) { const m = (await r.json().catch(() => ({}))).message || 'Could not remove.'; setMessage(m); toast.error(m); return; }
+        toast.success('Overseas fee removed.');
         await load();
     };
 

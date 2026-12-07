@@ -9,6 +9,7 @@ import Modal from '../../components/Modal';
 import ModalHeader from '../../components/ModalHeader';
 import SendContentNotificationModal from '../../components/admin/SendContentNotificationModal';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 const BookMaterialForm: React.FC<{ material?: Partial<BookMaterial>, courses: Course[], onSave: (material: Partial<BookMaterial>) => void, isLoading: boolean }> = ({ material, courses, onSave, isLoading }) => {
     const [formData, setFormData] = useState<Partial<BookMaterial>>({});
@@ -39,7 +40,7 @@ const BookMaterialForm: React.FC<{ material?: Partial<BookMaterial>, courses: Co
             const up = await uploadMaterialFile(file);
             setFormData(prev => ({ ...prev, url: up.url, type: BookMaterialType.PDF, data: undefined }));
         } catch (err) {
-            alert(err instanceof Error ? err.message : 'Upload failed.');
+            toastError(err, 'Upload failed.');
         } finally {
             setUploading(false);
         }
@@ -137,6 +138,7 @@ const BookMaterialsManagementPage: React.FC = () => {
     }, [fetchData]);
 
     const handleSave = async (material: Partial<BookMaterial>) => {
+        if (material.id && !(await confirmDialog({ title: 'Save changes?', message: `Save changes to ${material.title || 'this material'}?`, confirmText: 'Save changes', danger: false }))) return;
         setIsFormLoading(true);
         try {
             if (material.id) {
@@ -145,21 +147,24 @@ const BookMaterialsManagementPage: React.FC = () => {
                 await addBookMaterial(material as Omit<BookMaterial, 'id'>);
             }
             setEditingMaterial(null);
+            toast.success(material.id ? 'Material saved successfully' : 'Material added successfully');
             await fetchData();
         } catch (err) {
-            alert(err instanceof Error ? err.message : 'Failed to save material.');
+            toastError(err, 'Failed to save material.');
         } finally {
             setIsFormLoading(false);
         }
     };
     
     const handleDelete = async (id: string) => {
-        if (window.confirm('Are you sure you want to delete this material?')) {
+        const title = materials.find(m => m.id === id)?.title;
+        if (await confirmDialog({ title: 'Delete material?', message: `${title ? `"${title}"` : 'This material'} will be deleted and families will no longer see it. This cannot be undone.`, confirmText: 'Delete material', danger: true })) {
             try {
                 await deleteBookMaterial(id);
+                toast.success('Material deleted');
                 await fetchData();
             } catch (err) {
-                 alert(err instanceof Error ? err.message : 'Failed to delete material.');
+                 toastError(err, 'Failed to delete material.');
             }
         }
     };

@@ -67,7 +67,7 @@ const AccountsPage: React.FC = () => {
 
     return (
         <AdminLayout>
-            <AdminPageHeader title="Accounts" subtitle="Fees collected against expenses — the academy's overall picture." />
+            <AdminPageHeader title="Accounts" subtitle="Money received against expenses — the academy's overall picture." />
             <div className="mb-4 flex flex-wrap items-center gap-2">
                 {([['this', 'This month'], ['3', 'Last 3 months'], ['6', 'Last 6 months'], ['12', 'Last 12 months'], ['fy', 'This financial year'], ['custom', 'Custom']] as [Preset, string][]).map(([k, l]) => (
                     <button key={k} type="button" onClick={() => choose(k)}
@@ -84,19 +84,19 @@ const AccountsPage: React.FC = () => {
             {data && t && (
                 <div className="space-y-4">
                     <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                        <Tile icon={ArrowDownRight} label="Fees collected" value={rupees(t.collected)} hint={`of ${rupees(t.billed)} billed`} tone="bg-emerald-50 text-emerald-600" />
+                        <Tile icon={ArrowDownRight} label="Received" value={rupees(t.collected)} hint="all payments that came in, for any month's bills" tone="bg-emerald-50 text-emerald-600" />
                         <Tile icon={ArrowUpRight} label="Expenses" value={rupees(t.expenses)} hint={`${data.expenses_by_category.length} categories`} tone="bg-rose-50 text-rose-600" />
                         <Tile icon={Scale} label={t.net >= 0 ? 'Surplus' : 'Deficit'} value={rupees(t.net)} hint={t.margin == null ? '' : `${t.margin}% of what came in`} tone={t.net >= 0 ? 'bg-indigo-50 text-indigo-600' : 'bg-red-50 text-red-600'} />
-                        <Tile icon={Wallet} label="Still to collect" value={rupees(data.outstanding.amount)} hint={`${data.outstanding.students} students · ${data.outstanding.bills} bills`} tone="bg-amber-50 text-amber-600" />
+                        <Tile icon={Wallet} label="Outstanding, all months" value={rupees(data.outstanding.amount)} hint={`${data.outstanding.students} students · ${data.outstanding.bills} bills`} tone="bg-amber-50 text-amber-600" />
                         <Tile icon={Users} label="Students" value={String(data.people.students)} hint={`${data.people.joined} joined in this period · ${data.people.teachers} teachers`} tone="bg-sky-50 text-sky-600" />
                     </div>
 
                     <section className={card}>
                         <div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-semibold text-gray-900 dark:text-white">Month by month</h3>
-                            <span className="flex gap-3 text-xs text-gray-500"><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-emerald-500" />Collected</span><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-rose-400" />Expenses</span></span></div>
+                            <span className="flex gap-3 text-xs text-gray-500"><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-emerald-500" />Received</span><span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-rose-400" />Expenses</span></span></div>
                         <div className="flex h-48 items-end gap-3 overflow-x-auto">
                             {data.months.map(m => (
-                                <div key={m.month} className="flex h-full min-w-[3rem] flex-1 flex-col justify-end" title={`${mLabel(m.month, true)}: collected ${rupees(m.collected)}, expenses ${rupees(m.expenses)}, net ${rupees(m.net)}`}>
+                                <div key={m.month} className="flex h-full min-w-[3rem] flex-1 flex-col justify-end" title={`${mLabel(m.month, true)}: received ${rupees(m.collected)}, expenses ${rupees(m.expenses)}, net ${rupees(m.net)}`}>
                                     <div className="flex h-full items-end justify-center gap-1">
                                         <div className="w-1/2 max-w-[1.5rem] rounded-t bg-emerald-500" style={{ height: `${(m.collected / max) * 100}%`, minHeight: m.collected ? 3 : 0 }} />
                                         <div className="w-1/2 max-w-[1.5rem] rounded-t bg-rose-400" style={{ height: `${(m.expenses / max) * 100}%`, minHeight: m.expenses ? 3 : 0 }} />
@@ -107,7 +107,7 @@ const AccountsPage: React.FC = () => {
                         <div className="mt-1 flex gap-3">{data.months.map(m => <div key={m.month} className="min-w-[3rem] flex-1 text-center"><div className="text-[11px] text-gray-500">{mLabel(m.month)}</div><div className={`text-[11px] font-semibold ${m.net >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>{short(m.net)}</div></div>)}</div>
                         <div className="mt-4 overflow-x-auto">
                             <table className="min-w-full text-sm">
-                                <thead className="text-xs uppercase text-gray-500"><tr>{['Month', 'Billed', 'Collected', 'Expenses', 'Net'].map(h => <th key={h} className="px-2 py-1.5 text-left font-medium">{h}</th>)}</tr></thead>
+                                <thead className="text-xs uppercase text-gray-500"><tr>{['Month', 'Billed', 'Received', 'Expenses', 'Net'].map(h => <th key={h} className="px-2 py-1.5 text-left font-medium">{h}</th>)}</tr></thead>
                                 <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                                     {data.months.map(m => (
                                         <tr key={m.month}><td className="px-2 py-1.5">{mLabel(m.month, true)}</td><td className="px-2 py-1.5">{rupees(m.billed)}</td><td className="px-2 py-1.5 text-emerald-700">{rupees(m.collected)}</td>
@@ -143,7 +143,7 @@ const AccountsPage: React.FC = () => {
                     <section className={card}>
                         <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-gray-900 dark:text-white"><Landmark className="h-4 w-4 text-indigo-500" /> By location</h3>
                         <table className="min-w-full text-sm">
-                            <thead className="text-xs uppercase text-gray-500"><tr>{['Location', 'Collected', 'Expenses', 'Net'].map(h => <th key={h} className="px-2 py-1.5 text-left font-medium">{h}</th>)}</tr></thead>
+                            <thead className="text-xs uppercase text-gray-500"><tr>{['Location', 'Received', 'Expenses', 'Net'].map(h => <th key={h} className="px-2 py-1.5 text-left font-medium">{h}</th>)}</tr></thead>
                             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                                 {data.by_location.map(l => (
                                     <tr key={l.location}><td className="px-2 py-1.5">{l.location}</td><td className="px-2 py-1.5">{rupees(l.collected)}</td><td className="px-2 py-1.5">{rupees(l.expenses)}</td>

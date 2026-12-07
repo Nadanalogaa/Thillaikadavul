@@ -9,6 +9,7 @@ import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/receipt_sheet.dart';
 import 'extra_bills_tab.dart';
 import '../../../../core/utils/admin_role.dart';
+import '../../../widgets/app_message.dart';
 
 enum _Filter { all, paid, unpaid }
 
@@ -64,10 +65,11 @@ class _ExtraBillDetailScreenState extends State<ExtraBillDetailScreen> {
   }
 
   void _snack(String msg, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? AppColors.error : AppColors.success,
-    ));
+    if (error) {
+      AppMessage.error(context, msg);
+    } else {
+      AppMessage.success(context, msg);
+    }
   }
 
   bool _isPaid(Map<String, dynamic> b) => '${b['status']}'.toLowerCase() == 'paid';

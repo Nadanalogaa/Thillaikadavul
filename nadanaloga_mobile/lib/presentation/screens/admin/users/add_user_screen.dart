@@ -13,6 +13,7 @@ import '../../../../di/injection_container.dart';
 import '../../../bloc/user_management/user_management_bloc.dart';
 import '../../../bloc/user_management/user_management_event.dart';
 import '../../../bloc/user_management/user_management_state.dart';
+import '../../../widgets/app_message.dart';
 
 class AddUserScreen extends StatefulWidget {
   const AddUserScreen({super.key});
@@ -180,17 +181,10 @@ class _AddUserScreenState extends State<AddUserScreen> {
     return BlocListener<UserManagementBloc, UserManagementState>(
       listener: (context, state) {
         if (state is UserManagementOperationSuccess) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(state.message)),
-          );
+          AppMessage.success(context, state.message);
           context.pop();
         } else if (state is UserManagementError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(state.message),
-              backgroundColor: AppColors.error,
-            ),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

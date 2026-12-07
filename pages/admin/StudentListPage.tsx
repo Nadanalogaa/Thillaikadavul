@@ -18,6 +18,7 @@ import { placeStudent } from '../../services/batchAdminApi';
 import { batchTimingLines } from '../../api';
 import { compactTimes } from '../../utils/compactTimes';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 type SortDirection = 'ascending' | 'descending';
 type SortConfig = { key: keyof User; direction: SortDirection } | null;
@@ -165,13 +166,18 @@ const StudentListPage: React.FC = () => {
     };
 
     const handleStatusChange = async (userId: string, newStatus: UserStatus, userName: string) => {
-        if (window.confirm(`Are you sure you want to change ${userName}'s status to "${newStatus}"?`)) {
-            try {
-                await updateUserByAdmin(userId, { status: newStatus });
-                setAllUsers(prev => prev.map(u => (u.id === userId ? { ...u, status: newStatus } : u)));
-            } catch (err) {
-                alert(err instanceof Error ? err.message : 'Failed to update status.');
-            }
+        if (!(await confirmDialog({
+            title: 'Change status?',
+            message: `Change ${userName}'s status to "${newStatus}"?`,
+            confirmText: 'Change status',
+            danger: false,
+        }))) return;
+        try {
+            await updateUserByAdmin(userId, { status: newStatus });
+            setAllUsers(prev => prev.map(u => (u.id === userId ? { ...u, status: newStatus } : u)));
+            toast.success(`${userName}'s status changed to ${newStatus}`, 'Saved successfully');
+        } catch (err) {
+            toastError(err, 'Failed to update status.');
         }
     };
 
@@ -307,33 +313,51 @@ const StudentListPage: React.FC = () => {
     // A self-registered family waits here until the office approves it (or
     // trashes it as a duplicate); approval activates them and tells them.
     const approveStudent = async (user: User) => {
-        if (!window.confirm(`Approve ${user.name}'s sign-up? They become an active student and the family is told they can sign in.`)) return;
+        if (!(await confirmDialog({
+            title: 'Approve sign-up?',
+            message: `Approve ${user.name}'s sign-up? They become an active student and the family is told they can sign in.`,
+            confirmText: 'Approve',
+            danger: false,
+        }))) return;
         try {
             const r = await fetch(`/api/users/${user.id}/approve`, { method: 'POST', credentials: 'include' });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.message || 'Could not approve.');
+            toast.success(`${user.name} approved. The family can sign in now.`);
             await fetchData();
-        } catch (e) { alert(e instanceof Error ? e.message : 'Could not approve.'); }
+        } catch (e) { toastError(e, 'Could not approve.'); }
     };
 
     const rejectStudent = async (user: User) => {
-        if (!window.confirm(`Reject ${user.name}'s sign-up? It is removed. Use this for duplicates or wrong entries.`)) return;
+        if (!(await confirmDialog({
+            title: 'Reject sign-up?',
+            message: `Reject ${user.name}'s sign-up? It is removed. Use this for duplicates or wrong entries.`,
+            confirmText: 'Reject',
+            danger: true,
+        }))) return;
         try {
             const r = await fetch(`/api/users/${user.id}/reject`, { method: 'POST', credentials: 'include' });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.message || 'Could not reject.');
+            toast.success(`${user.name}'s sign-up rejected and removed`);
             await fetchData();
-        } catch (e) { alert(e instanceof Error ? e.message : 'Could not reject.'); }
+        } catch (e) { toastError(e, 'Could not reject.'); }
     };
 
     const handleDeleteUser = async (userId: string) => {
-        if (window.confirm('Are you sure you want to move this student to the trash?')) {
-            try {
-                await deleteUserByAdmin(userId);
-                setAllUsers(prev => prev.filter(u => u.id !== userId));
-            } catch (err) {
-                alert(err instanceof Error ? err.message : 'Failed to delete student.');
-            }
+        const name = allUsers.find(u => u.id === userId)?.name || 'This student';
+        if (!(await confirmDialog({
+            title: 'Move to trash?',
+            message: `${name} will be moved to the trash. You can restore them from Trash.`,
+            confirmText: 'Move to trash',
+            danger: true,
+        }))) return;
+        try {
+            await deleteUserByAdmin(userId);
+            setAllUsers(prev => prev.filter(u => u.id !== userId));
+            toast.success(`${name} moved to trash`);
+        } catch (err) {
+            toastError(err, 'Failed to delete student.');
         }
     };
     
@@ -341,37 +365,45 @@ const StudentListPage: React.FC = () => {
         const selectedCount = selectedStudents.size;
         if (selectedCount === 0) return;
 
-        if (window.confirm(`Are you sure you want to move ${selectedCount} selected student(s) to the trash?`)) {
-            try {
-                const deletePromises = Array.from(selectedStudents).map(userId => deleteUserByAdmin(userId));
-                await Promise.all(deletePromises);
-                
-                setSelectedStudents(new Set());
-                await fetchData();
-                alert(`${selectedCount} student(s) moved to trash successfully.`);
-            } catch (err) {
-                alert(err instanceof Error ? err.message : 'An error occurred while deleting students.');
-            }
+        if (!(await confirmDialog({
+            title: `Move ${selectedCount} student${selectedCount === 1 ? '' : 's'} to trash?`,
+            message: `The ${selectedCount} selected student${selectedCount === 1 ? '' : 's'} will be moved to the trash. You can restore them from Trash.`,
+            confirmText: 'Move to trash',
+            danger: true,
+        }))) return;
+        try {
+            const deletePromises = Array.from(selectedStudents).map(userId => deleteUserByAdmin(userId));
+            await Promise.all(deletePromises);
+
+            setSelectedStudents(new Set());
+            await fetchData();
+            toast.success(`${selectedCount} student${selectedCount === 1 ? '' : 's'} moved to trash`);
+        } catch (err) {
+            toastError(err, 'An error occurred while deleting students.');
         }
     };
 
     const handleStudentSaveChanges = async (payload: { user: User; batchChanges: Map<string, { oldBatchId?: string; newBatchId: string; selectedTimings?: Set<string> }>, allBatches: Batch[] }) => {
         const { user, batchChanges, allBatches: freshBatches } = payload;
         
-        let confirmMsg = `You are about to save profile changes for ${user.name}.`;
-        if (batchChanges.size > 0) {
-            confirmMsg += "\n\nBatch changes:\n";
-            batchChanges.forEach((change, course) => {
-                const oldBatchName = freshBatches.find(b => b.id === change.oldBatchId)?.name || "Unassigned";
-                const newBatchName = freshBatches.find(b => b.id === change.newBatchId)?.name || "Unassigned";
-                if (oldBatchName !== newBatchName) {
-                    confirmMsg += `- ${course}: from "${oldBatchName}" to "${newBatchName}"\n`;
-                }
-            });
-        }
-        confirmMsg += "\nDo you want to proceed?";
+        const moves: string[] = [];
+        batchChanges.forEach((change, course) => {
+            const oldBatchName = freshBatches.find(b => b.id === change.oldBatchId)?.name || "Unassigned";
+            const newBatchName = freshBatches.find(b => b.id === change.newBatchId)?.name || "Unassigned";
+            if (oldBatchName !== newBatchName) moves.push(`${course}: from "${oldBatchName}" to "${newBatchName}"`);
+        });
 
-        if (window.confirm(confirmMsg)) {
+        if (await confirmDialog({
+            title: `Save changes to ${user.name}?`,
+            message: moves.length > 0 ? (
+                <div>
+                    <p>Profile changes for {user.name} will be saved, with these batch moves:</p>
+                    <ul className="mt-2 list-disc pl-5">{moves.map(m => <li key={m}>{m}</li>)}</ul>
+                </div>
+            ) : `Profile changes for ${user.name} will be saved.`,
+            confirmText: 'Save changes',
+            danger: false,
+        })) {
             try {
                 await updateUserByAdmin(user.id, user);
                 // Batch changes go through the batch's own student list, one
@@ -389,12 +421,12 @@ const StudentListPage: React.FC = () => {
                 // Show success message with notification status
                 const batchChangeCount = batchChanges.size;
                 const successMessage = batchChangeCount > 0
-                    ? `✅ Student "${user.name}" profile updated successfully with ${batchChangeCount} batch changes! 📧 Email notifications and in-app notifications sent to student, teachers, and admin regarding batch assignments.`
-                    : `✅ Student "${user.name}" profile updated successfully! 📧 Email notifications and in-app notifications sent regarding profile changes.`;
+                    ? `${user.name}'s profile and ${batchChangeCount} batch change${batchChangeCount === 1 ? '' : 's'} saved. The student, teachers and admin are notified.`
+                    : `${user.name}'s profile saved. Notifications sent.`;
 
-                alert(successMessage);
+                toast.success(successMessage, 'Saved successfully');
             } catch (err) {
-                alert(err instanceof Error ? err.message : 'An error occurred while saving.');
+                toastError(err, 'An error occurred while saving.');
             }
         }
     };
@@ -413,11 +445,11 @@ const StudentListPage: React.FC = () => {
             setAllUsers(prev => [...prev, savedStudent]);
             setIsAddModalOpen(false);
 
-            alert(batchIds.length > 0
-                ? `✅ Student "${newUser.name || 'New Student'}" added to ${batchIds.length} batch${batchIds.length === 1 ? '' : 'es'}. 📧 Welcome email sent.`
-                : `✅ Student "${newUser.name || 'New Student'}" added successfully! 📧 Welcome email and registration notifications sent to student and admin.`);
+            toast.success(batchIds.length > 0
+                ? `${newUser.name || 'New student'} added to ${batchIds.length} batch${batchIds.length === 1 ? '' : 'es'}. Welcome email sent.`
+                : `${newUser.name || 'New student'} added. Welcome email and registration notifications sent.`, 'Student added successfully');
         } catch (err) {
-            alert(err instanceof Error ? err.message : 'Failed to add student.');
+            toastError(err, 'Failed to add student.');
         }
     };
     

@@ -12,6 +12,7 @@ import '../../../../di/injection_container.dart';
 import '../../../bloc/fee/fee_bloc.dart';
 import '../../../bloc/fee/fee_event.dart';
 import '../../../bloc/fee/fee_state.dart';
+import '../../../widgets/app_message.dart';
 
 class FeeStructureFormScreen extends StatefulWidget {
   final int? structureId;
@@ -121,16 +122,11 @@ class _FeeStructureFormScreenState extends State<FeeStructureFormScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
     if (_selectedBatchIds.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please select at least one batch'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      AppMessage.warning(context, 'Please select at least one batch');
       return;
     }
 
@@ -148,6 +144,13 @@ class _FeeStructureFormScreenState extends State<FeeStructureFormScreen> {
     };
 
     if (widget.isEditing) {
+      if (!await AppMessage.confirm(context,
+          title: 'Save changes?',
+          message: 'Save changes to this fee structure?',
+          confirmLabel: 'Save')) {
+        return;
+      }
+      if (!mounted) return;
       context
           .read<FeeBloc>()
           .add(UpdateFeeStructure(id: widget.structureId!, data: data));
@@ -167,15 +170,10 @@ class _FeeStructureFormScreenState extends State<FeeStructureFormScreen> {
     return BlocListener<FeeBloc, FeeState>(
       listener: (context, state) {
         if (state is FeeOperationSuccess) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(state.message)));
+          AppMessage.success(context, state.message);
           context.pop();
         } else if (state is FeeError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

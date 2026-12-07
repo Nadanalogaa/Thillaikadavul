@@ -5,6 +5,7 @@ import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import MakeupsPanel, { makeupDay, makeupTime } from '../../components/attendance/MakeupsPanel';
 import StudentMakeupPlanner from '../../components/attendance/StudentMakeupPlanner';
 import { useTheme } from '../../contexts/ThemeContext';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 import { cancelClass, scheduleMakeup } from '../../api';
 import { listBatches, listStudents, type AdminBatch, type AdminStudent } from '../../services/batchAdminApi';
 
@@ -128,6 +129,7 @@ const ArrangeDialog: React.FC<{ target: Target | null; onClose: () => void; onSa
             onSaved(`Make-up arranged for ${picked.student_name}: ${selected.batch_name}, ${makeupDay(selected.date)}. The family and the teacher have been told.`);
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Could not arrange the make-up');
+            toastError(e, 'Could not arrange the make-up');
         } finally { setSaving(false); }
     };
 
@@ -246,7 +248,7 @@ const StudentMakeupsTab: React.FC = () => {
             <StudentMakeupPlanner refreshKey={refresh} onAnyStudent={() => { setNotice(''); setAnyDialog(true); }} />
             {anyDialog && (
                 <ArrangeDialog target={null} onClose={() => setAnyDialog(false)}
-                    onSaved={msg => { setAnyDialog(false); setNotice(msg); setRefresh(r => r + 1); }} />
+                    onSaved={msg => { setAnyDialog(false); setNotice(msg); toast.success(msg); setRefresh(r => r + 1); }} />
             )}
         </div>
     );
@@ -283,7 +285,12 @@ const BatchOffForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
             if (!!mStart !== !!mEnd) { setError('Set both the start and end time, or leave both empty for the usual timing.'); return; }
             if (mStart && mEnd && mEnd <= mStart) { setError('The end time must be after the start time.'); return; }
         }
-        if (!window.confirm(`Call off "${batch.name}" on ${makeupDay(date)}?\n\nEvery family in the batch is told${withMakeup ? ' and given the make-up date' : ' a make-up is owed'}.`)) return;
+        if (!(await confirmDialog({
+            title: `Call off ${batch.name} on ${makeupDay(date)}?`,
+            message: `Every family in the batch is told${withMakeup ? ' and given the make-up date' : ' a make-up is owed'}.`,
+            confirmText: 'Call off class',
+            danger: true,
+        }))) return;
         setBusy(true);
         try {
             const res = await cancelClass(String(batch.id), date, reason.trim());
@@ -294,13 +301,16 @@ const BatchOffForm: React.FC<{ onDone: () => void }> = ({ onDone }) => {
                     msg = `${batch.name} is off on ${makeupDay(date)}; make-up on ${makeupDay(mDate)}. Families have been told.`;
                 } catch (err) {
                     setError(`The class was called off, but the make-up could not be scheduled: ${err instanceof Error ? err.message : 'error'}. Fix the date from the list below.`);
+                    toast.warning('The class was called off, but the make-up could not be scheduled. Fix the date from the list below.');
                 }
             }
             setNotice(msg);
+            toast.success(msg);
             setReason(''); setWithMakeup(false); setMDate(''); setMStart(''); setMEnd('');
             onDone();
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not call off the class');
+            toastError(err, 'Could not call off the class');
         } finally { setBusy(false); }
     };
 

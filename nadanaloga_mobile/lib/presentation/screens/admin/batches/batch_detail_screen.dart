@@ -8,6 +8,7 @@ import '../../../../config/theme/app_text_styles.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../data/models/batch_model.dart';
 import '../../../../di/injection_container.dart';
+import '../../../widgets/app_message.dart';
 import '../../../widgets/batch_views.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/user_avatar.dart';
@@ -122,10 +123,11 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
 
   void _snack(String msg, {bool error = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? AppColors.error : null,
-    ));
+    if (error) {
+      AppMessage.error(context, msg);
+    } else {
+      AppMessage.success(context, msg);
+    }
   }
 
   /// Runs one change against the server, then reloads.
@@ -234,6 +236,16 @@ class _BatchDetailScreenState extends State<BatchDetailScreen> {
         confirmLabel: 'Add anyway',
       );
       if (go != true || !mounted) return;
+    } else {
+      final n = picked.length;
+      final go = await AppMessage.confirm(
+        context,
+        title: 'Add students',
+        message:
+            'Add $n ${n == 1 ? 'student' : 'students'} to ${batch.batchName}?',
+        confirmLabel: 'Add',
+      );
+      if (!go || !mounted) return;
     }
 
     final n = picked.length;

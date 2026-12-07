@@ -5,6 +5,7 @@ import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/date_display.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 import 'insights/dashboard_widgets.dart';
 
 /// Students who registered themselves (on the app or the website) and wait
@@ -69,15 +70,26 @@ class _SignupsScreenState extends State<SignupsScreen> {
   }
 
   void _snack(String text, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(text),
-      backgroundColor: error ? AppColors.error : null,
-    ));
+    if (error) {
+      AppMessage.error(context, text);
+    } else {
+      AppMessage.success(context, text);
+    }
   }
 
   Future<void> _approve(Map<String, dynamic> s) async {
     final id = s['id'] is int ? s['id'] as int : int.tryParse('${s['id']}');
     if (id == null) return;
+    final name = (s['name'] ?? '').toString().trim();
+    final go = await AppMessage.confirm(
+      context,
+      title: 'Approve this sign-up?',
+      message: name.isEmpty
+          ? 'They will be able to sign in.'
+          : 'Approve $name? They will be able to sign in.',
+      confirmLabel: 'Approve',
+    );
+    if (!go || !mounted) return;
     setState(() => _busy = id);
     try {
       final r = await sl<ApiClient>().approveSignup(id);

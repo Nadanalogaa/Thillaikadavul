@@ -7,6 +7,7 @@ import '../../core/network/api_client.dart';
 import '../../core/utils/fee_format.dart';
 import '../../data/models/fee_roster_model.dart';
 import '../../di/injection_container.dart';
+import 'app_message.dart';
 
 /// Open a fee receipt in a bottom sheet. Used by the admin (with
 /// [canReverse]) and by parents (read-only). Resolves to true when the receipt
@@ -109,6 +110,7 @@ class _ReceiptSheetState extends State<ReceiptSheet> {
       if (!mounted) return;
       final code = r.statusCode ?? 0;
       if (code >= 200 && code < 300) {
+        AppMessage.success(context, 'Receipt reversed successfully');
         widget.onReversed?.call();
         await _load();
       } else {

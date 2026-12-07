@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../config/theme/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../data/models/book_material_model.dart';
 import '../../../../di/injection_container.dart';
 import '../../../bloc/book_material/book_material_bloc.dart';
 import '../../../bloc/book_material/book_material_event.dart';
 import '../../../bloc/book_material/book_material_state.dart';
+import '../../../widgets/app_message.dart';
 
 class MaterialFormScreen extends StatefulWidget {
   final int? materialId;
@@ -80,7 +80,7 @@ class _MaterialFormScreenState extends State<MaterialFormScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
     final data = <String, dynamic>{
@@ -98,6 +98,13 @@ class _MaterialFormScreenState extends State<MaterialFormScreen> {
     };
 
     if (widget.isEditing) {
+      if (!await AppMessage.confirm(context,
+          title: 'Save changes?',
+          message: 'Save changes to "${_titleController.text.trim()}"?',
+          confirmLabel: 'Save')) {
+        return;
+      }
+      if (!mounted) return;
       context
           .read<BookMaterialBloc>()
           .add(UpdateBookMaterial(id: widget.materialId!, data: data));
@@ -111,15 +118,10 @@ class _MaterialFormScreenState extends State<MaterialFormScreen> {
     return BlocListener<BookMaterialBloc, BookMaterialState>(
       listener: (context, state) {
         if (state is BookMaterialOperationSuccess) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(state.message)));
+          AppMessage.success(context, state.message);
           context.pop(true);
         } else if (state is BookMaterialError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

@@ -17,6 +17,7 @@ import '../../../bloc/user_management/user_management_state.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../../core/utils/admin_role.dart';
+import '../../../widgets/app_message.dart';
 
 class StudentListByCourseScreen extends StatefulWidget {
   final String courseName;
@@ -903,12 +904,7 @@ class _QuickPaymentSheetState extends State<_QuickPaymentSheet> {
 
       if (response.statusCode == 200) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Payment recorded successfully'),
-              backgroundColor: AppColors.success,
-            ),
-          );
+          AppMessage.success(context, 'Payment recorded successfully');
           widget.onPaymentRecorded();
         }
       } else {
@@ -916,12 +912,7 @@ class _QuickPaymentSheetState extends State<_QuickPaymentSheet> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        AppMessage.error(context, 'Error: $e');
       }
     }
 

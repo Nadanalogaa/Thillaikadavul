@@ -7,6 +7,7 @@ import {
 import Modal from '../Modal';
 import { EyeToggle, HiddenAmount } from './HiddenAmount';
 import { placeStudent } from '../../services/batchAdminApi';
+import { toast, toastError, confirmDialog } from '../common/feedback';
 
 // Admin dashboard: today's classes, money, and what needs attention. One
 // call (/api/admin/insights); every tile opens its details (a list here, or
@@ -224,7 +225,7 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
                 <Tile icon={Layers} label="Batches" value={data.counts.batches_with_students} hint={`${data.counts.batches} in all`} onClick={() => navigate('/admin/batches')} />
                 <Tile icon={BookOpen} label="Courses" value={courseCount ?? '—'} hint="Add or edit" onClick={() => navigate('/admin/courses')} />
                 <Tile icon={IndianRupee} label="Collected" money value={short(f.collected)} hint={showMoney ? `${f.period.split(' ')[0].slice(0, 3)} · ${collectedPct}% of ${short(f.billed)}` : `${f.period.split(' ')[0].slice(0, 3)} · ${collectedPct}% collected`} tone="good" onClick={() => setOpen('fees')} />
-                <Tile icon={Receipt} label="To collect" money value={short(f.due)} hint={`${f.due_students} students`} tone={f.overdue > 0 ? 'bad' : f.due > 0 ? 'warn' : 'good'} onClick={() => setOpen('fees')} />
+                <Tile icon={Receipt} label="Outstanding" money value={short(f.due)} hint={`${f.due_students} students`} tone={f.overdue > 0 ? 'bad' : f.due > 0 ? 'warn' : 'good'} onClick={() => setOpen('fees')} />
             </div>
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
@@ -354,7 +355,7 @@ const FeesSheet: React.FC<{ data: Insights; onClose: () => void }> = ({ data, on
     return (
         <Sheet title="Fees" subtitle={`${f.period}: ${rupees(f.collected)} collected of ${rupees(f.billed)} · all unpaid bills below (this month, older months and extra bills)`} onClose={onClose}>
             <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {[['Billed', f.billed], ['Collected', f.collected], ['Still due', f.due], ['Overdue', f.overdue]].map(([l, v]) => (
+                {[['Billed', f.billed], ['Collected', f.collected], ['Outstanding', f.due], ['Overdue', f.overdue]].map(([l, v]) => (
                     <div key={l as string} className="rounded-xl bg-gray-50 p-3 dark:bg-gray-700/50"><div className="text-xs text-gray-500">{l}</div><div className="text-lg font-bold text-gray-900 dark:text-white">{rupees(v as number)}</div></div>
                 ))}
             </div>
@@ -610,16 +611,20 @@ export const NotInBatchList: React.FC<{ rows: NotInBatch[]; onChanged: () => voi
         }
         return [...m.entries()];
     }, [rows, q]);
-    const add = async (r: NotInBatch, batchId: number) => {
+    // Returns false when the admin cancels, so the picker can be reset.
+    const add = async (r: NotInBatch, batchId: number): Promise<boolean> => {
         const key = `${r.student_id}:${r.course_id}`;
+        const b = r.batches?.find(x => x.id === batchId);
+        if (!(await confirmDialog({ title: 'Add to batch?', message: `${r.name} will be added to ${b ? b.name : 'the batch'}.`, confirmText: 'Add to batch', danger: false }))) return false;
         setBusy(key); setMsg(null);
         try {
             await placeStudent(r.student_id, batchId);
-            const b = r.batches?.find(x => x.id === batchId);
             setMsg(`${r.name} added to ${b ? b.name : 'the batch'}.`);
+            toast.success(`${r.name} added to ${b ? b.name : 'the batch'}.`, 'Saved successfully');
             await onChanged();
-        } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not add.'); }
+        } catch (e) { setMsg(e instanceof Error ? e.message : 'Could not add.'); toastError(e, 'Could not add.'); }
         finally { setBusy(null); }
+        return true;
     };
     return (
         <div>
@@ -640,7 +645,7 @@ export const NotInBatchList: React.FC<{ rows: NotInBatch[]; onChanged: () => voi
                                     <div className="text-xs text-gray-500">{sub(r)}{r.phone ? ` · ${r.phone}` : ''}</div>
                                 </div>
                                 {r.course_id && (r.batches || []).length > 0 ? (
-                                    <select disabled={busy !== null} defaultValue="" onChange={e => e.target.value && add(r, Number(e.target.value))}
+                                    <select disabled={busy !== null} defaultValue="" onChange={async e => { const el = e.target; if (el.value && !(await add(r, Number(el.value)))) el.value = ''; }}
                                         className="rounded-lg border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white">
                                         <option value="">{busy === `${r.student_id}:${r.course_id}` ? 'Adding…' : 'Add to batch…'}</option>
                                         {r.batches!.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}

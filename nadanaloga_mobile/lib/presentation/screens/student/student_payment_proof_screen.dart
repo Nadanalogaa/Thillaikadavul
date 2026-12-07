@@ -10,6 +10,7 @@ import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../data/models/invoice_model.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 
 class StudentPaymentProofScreen extends StatefulWidget {
   final int invoiceId;
@@ -118,27 +119,15 @@ class _StudentPaymentProofScreenState extends State<StudentPaymentProofScreen> {
       if (!mounted) return;
       if (response.statusCode == 201) {
         setState(() => _submitted = true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Screenshot sent. The academy will confirm your payment soon.')),
-        );
+        AppMessage.success(
+            context, 'Screenshot sent. The academy will confirm your payment soon.');
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              response.data?['message'] ?? 'Failed to submit payment proof.',
-            ),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        AppMessage.error(context,
+            '${response.data?['message'] ?? 'Failed to submit payment proof.'}');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Failed to submit proof: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        AppMessage.error(context, 'Could not send the screenshot. Please try again.');
       }
     } finally {
       if (mounted) setState(() => _submitting = false);
@@ -233,8 +222,7 @@ class _StudentPaymentProofScreenState extends State<StudentPaymentProofScreen> {
                                 icon: const Icon(Icons.copy),
                                 onPressed: () {
                                   Clipboard.setData(ClipboardData(text: widget.payToUpiId!));
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('UPI ID copied')));
+                                  AppMessage.info(context, 'UPI ID copied');
                                 },
                               ),
                             ],

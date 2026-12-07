@@ -4,6 +4,7 @@ import type { FeeReceipt } from '../../../types';
 import { getReceipt, reverseReceipt } from '../../../api';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { ACADEMY_NAME, FeeModal, StatusBadge, formatDateTime, formatRupees } from './feeUi';
+import { toast, toastError } from '../../common/feedback';
 
 interface ReceiptModalProps {
     /** Receipt to show; null keeps the modal closed. */
@@ -69,12 +70,14 @@ const ReceiptModal: React.FC<ReceiptModalProps> = ({ receiptNumber, onClose, can
         setReverseError(null);
         try {
             await reverseReceipt(receipt.receipt_number, reason.trim());
+            toast.success(`Receipt ${receipt.receipt_number} reversed.`);
             setReverseOpen(false);
             setReason('');
             await load(receipt.receipt_number);
             onReversed?.(receipt.receipt_number);
         } catch (e) {
             setReverseError(e instanceof Error ? e.message : 'Could not reverse the receipt.');
+            toastError(e, 'Could not reverse the receipt.');
         } finally {
             setReversing(false);
         }

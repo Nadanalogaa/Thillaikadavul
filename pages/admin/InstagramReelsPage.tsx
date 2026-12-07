@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import { useTheme } from '../../contexts/ThemeContext';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 interface Reel { id: string; caption: string; permalink: string; posted_at: string | null; thumb_url: string | null; hidden: boolean }
 interface View {
@@ -41,19 +42,29 @@ const InstagramReelsPage: React.FC = () => {
         try {
             const r = await fetch('/api/admin/instagram/sync', { method: 'POST', credentials: 'include' });
             const j = await r.json().catch(() => ({}));
-            if (!r.ok) setError(j.error || j.message || 'Instagram did not answer.');
+            if (!r.ok) { setError(j.error || j.message || 'Instagram did not answer.'); toast.error(j.error || j.message || 'Instagram did not answer.'); }
+            else toast.success('Reels checked and updated');
             await load();
+        } catch (e) {
+            toastError(e, 'Could not check for new reels.');
         } finally { setBusy(false); }
     };
 
     const setEnabled = async (on: boolean) => {
+        if (!(await confirmDialog(on
+            ? { title: 'Show reels in the app?', message: 'Families will see the Instagram reels strip at the top of the app home.', confirmText: 'Turn on', danger: false }
+            : { title: 'Hide reels from the app?', message: 'Families will no longer see the Instagram reels strip in the app.', confirmText: 'Turn off', danger: true }))) return;
         setBusy(true);
         try {
-            await fetch('/api/app-settings', {
+            const r = await fetch('/api/app-settings', {
                 method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ instagram_reels_enabled: on ? 'true' : 'false' }),
             });
+            if (r.ok) toast.success(on ? 'Reels are now shown in the app' : 'Reels are now hidden from the app');
+            else toast.error('Could not save. Try again.');
             await load();
+        } catch (e) {
+            toastError(e, 'Could not save. Try again.');
         } finally { setBusy(false); }
     };
 
@@ -62,7 +73,8 @@ const InstagramReelsPage: React.FC = () => {
         const r = await fetch(`/api/admin/instagram/${encodeURIComponent(reel.id)}`, {
             method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hidden }),
         });
-        if (!r.ok) { setError('Could not save. Try again.'); load(); }
+        if (!r.ok) { setError('Could not save. Try again.'); toast.error('Could not save. Try again.'); load(); }
+        else toast.success(hidden ? 'Reel hidden from the app' : 'Reel shown in the app');
     };
 
     const card = `rounded-xl border p-4 ${dark ? 'border-gray-700 bg-gray-800' : 'border-gray-200 bg-white'}`;

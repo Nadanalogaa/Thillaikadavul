@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { getInvoices, getCourses, getBatches, getGrades, markInvoicePaid, generateMonthlyInvoicesApi, purgeLegacyInvoices, sendInvoiceReminders } from '../../api';
 import type { Course, Batch } from '../../types';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../common/feedback';
 
 const statusBadge = (status: string) => {
   const s = (status || '').toLowerCase();
@@ -57,42 +58,48 @@ const InvoicesPanel: React.FC = () => {
   const batchesForCourse = courseId ? batches.filter(b => String((b as any).courseId) === String(courseId)) : batches;
 
   const doMarkPaid = async (inv: any) => {
-    if (!window.confirm(`Mark ${inv.student?.name || 'this'} invoice for ${inv.billing_period} as PAID (offline)?`)) return;
+    if (!(await confirmDialog({ title: 'Mark invoice as paid?', message: `${inv.student?.name ? `${inv.student.name}'s` : 'This'} invoice for ${inv.billing_period} will be marked as PAID (offline).`, confirmText: 'Mark as paid' }))) return;
     setBusyId(String(inv.id)); setMessage(null);
     try {
       await markInvoicePaid(inv.id, { transaction_id: 'OFFLINE', notes: 'Marked paid by admin' });
       setMessage('Invoice marked as paid.');
+      toast.success('Invoice marked as paid.');
       await load();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Failed to mark paid.');
+      toastError(e, 'Failed to mark paid.');
     } finally {
       setBusyId(null);
     }
   };
 
   const doGenerate = async () => {
-    if (!window.confirm("Generate this month's invoices for all students?")) return;
+    if (!(await confirmDialog({ title: "Generate this month's invoices?", message: "This month's invoices will be created for all students.", confirmText: 'Generate' }))) return;
     setLoading(true); setMessage(null);
     try {
       const r = await generateMonthlyInvoicesApi();
       setMessage(`Generated ${r.created ?? 0} invoice(s)${r.skipped ? `, ${r.skipped} already existed` : ''}.`);
+      toast.success(`Generated ${r.created ?? 0} invoice(s)${r.skipped ? `, ${r.skipped} already existed` : ''}.`);
       await load();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Failed to generate.');
+      toastError(e, 'Failed to generate.');
     } finally {
       setLoading(false);
     }
   };
 
   const doPurgeLegacy = async () => {
-    if (!window.confirm("Delete OLD unpaid invoices (the pre-grade ₹ ones)? Grade-based and paid invoices are kept. Then use 'Generate Monthly' to recreate them from grades.")) return;
+    if (!(await confirmDialog({ title: 'Delete old unpaid invoices?', message: "The OLD unpaid invoices (the pre-grade ₹ ones) will be deleted. Grade-based and paid invoices are kept. Then use 'Generate Monthly' to recreate them from grades.", confirmText: 'Delete', danger: true }))) return;
     setLoading(true); setMessage(null);
     try {
       const r = await purgeLegacyInvoices();
       setMessage(`${r.message} Now click "Generate Monthly" to recreate from grades.`);
+      toast.success('Old unpaid invoices deleted.');
       await load();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Failed to clear old invoices.');
+      toastError(e, 'Failed to clear old invoices.');
     } finally {
       setLoading(false);
     }
@@ -105,7 +112,8 @@ const InvoicesPanel: React.FC = () => {
   const unpaidSelected = invoices.filter(i => selected.has(String(i.id)) && (i.status || '').toLowerCase() !== 'paid');
 
   const doRemind = async () => {
-    if (unpaidSelected.length === 0) { setMessage('Select one or more unpaid invoices first.'); return; }
+    if (unpaidSelected.length === 0) { setMessage('Select one or more unpaid invoices first.'); toast.warning('Select one or more unpaid invoices first.'); return; }
+    if (!(await confirmDialog({ title: 'Send fee reminders?', message: `A reminder will be sent for ${unpaidSelected.length} unpaid invoice${unpaidSelected.length === 1 ? '' : 's'}.`, confirmText: 'Send reminders' }))) return;
     setMessage(null);
     try {
       const r = await sendInvoiceReminders(unpaidSelected.map(i => i.id));
@@ -113,9 +121,11 @@ const InvoicesPanel: React.FC = () => {
       // Open WhatsApp for each parent (first few directly, rest listed).
       links.slice(0, 5).forEach((x: any) => window.open(x.wa_link, '_blank'));
       setMessage(`Reminders sent to ${r.count} student(s) (in-app). WhatsApp opened for ${Math.min(links.length, 5)}${links.length > 5 ? ` — ${links.length - 5} more, click rows individually` : ''}.`);
+      toast.success(`Reminders sent to ${r.count} student(s).`);
       setSelected(new Set());
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Failed to send reminders.');
+      toastError(e, 'Failed to send reminders.');
     }
   };
 

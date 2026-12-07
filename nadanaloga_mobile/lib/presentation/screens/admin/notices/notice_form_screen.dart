@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../config/theme/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../data/models/notice_model.dart';
 import '../../../../di/injection_container.dart';
 import '../../../bloc/notice/notice_bloc.dart';
 import '../../../bloc/notice/notice_event.dart';
 import '../../../bloc/notice/notice_state.dart';
+import '../../../widgets/app_message.dart';
 
 class NoticeFormScreen extends StatefulWidget {
   final int? noticeId;
@@ -66,7 +66,7 @@ class _NoticeFormScreenState extends State<NoticeFormScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
     final data = {
@@ -79,6 +79,14 @@ class _NoticeFormScreenState extends State<NoticeFormScreen> {
     };
 
     if (widget.isEditing) {
+      if (!await AppMessage.confirm(context,
+          title: 'Save changes?',
+          message:
+              'Save changes to "${_titleController.text.trim()}"?',
+          confirmLabel: 'Save')) {
+        return;
+      }
+      if (!mounted) return;
       context
           .read<NoticeBloc>()
           .add(UpdateNotice(id: widget.noticeId!, data: data));
@@ -92,15 +100,10 @@ class _NoticeFormScreenState extends State<NoticeFormScreen> {
     return BlocListener<NoticeBloc, NoticeState>(
       listener: (context, state) {
         if (state is NoticeOperationSuccess) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(state.message)));
+          AppMessage.success(context, state.message);
           context.pop(true);
         } else if (state is NoticeError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

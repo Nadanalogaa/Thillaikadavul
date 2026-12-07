@@ -7,6 +7,7 @@ import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import Modal from '../../components/Modal';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 // Admin -> Expenses: everything the academy spends (teacher fees, rent,
 // electricity, travel, materials, tea & snacks, procurement…). Any admin adds
@@ -90,12 +91,14 @@ const ExpensesPage: React.FC = () => {
     }, [data]);
     const maxCat = Math.max(1, ...(data?.by_category || []).map(c => c.total));
 
-    const afterSave = (msg: string) => { setEditing(null); setViewing(null); setNotice(msg); load(); loadMeta(); };
+    const afterSave = (msg: string) => { setEditing(null); setViewing(null); setNotice(msg); toast.success(msg); load(); loadMeta(); };
     const del = async (e: Expense) => {
-        if (!window.confirm(`Delete "${e.particulars}" (${rupees(e.amount)})? It is removed from all totals.`)) return;
-        const r = await fetch(`/api/expenses/${e.id}`, { method: 'DELETE', credentials: 'include' });
+        if (!(await confirmDialog({ title: 'Delete expense?', message: `"${e.particulars}" (${rupees(e.amount)}) will be deleted and removed from all totals.`, confirmText: 'Delete expense', danger: true }))) return;
+        let r: Response;
+        try { r = await fetch(`/api/expenses/${e.id}`, { method: 'DELETE', credentials: 'include' }); }
+        catch (err) { toastError(err, 'Could not delete.'); return; }
         const d = await r.json().catch(() => ({}));
-        if (!r.ok) { window.alert(d.message || 'Could not delete.'); return; }
+        if (!r.ok) { toast.error(d.message || 'Could not delete.'); return; }
         afterSave('Expense deleted.');
     };
 
@@ -341,7 +344,11 @@ const ExpenseForm: React.FC<{ expense: Partial<Expense>; meta: Meta; defaultLoca
             if (kind === 'salary' && !teacherId) { setError('Choose the teacher.'); return; }
             if (needsLocation && !locationId) { setError('Choose the location.'); return; }
             if (!particulars.trim()) { setError(kind === 'travel' ? 'Enter the trip.' : kind === 'purchase' ? 'Enter what was bought.' : 'Enter the particulars.'); return; }
-            if (alreadyPaid && !confirmDuplicate && !window.confirm(`${teacher?.name} is already paid for ${monthName} (${rupees(alreadyPaid.amount)} on ${dayLabel(alreadyPaid.expense_date)}). Add another payment for the same month?`)) return;
+            if (alreadyPaid && !confirmDuplicate) {
+                if (!(await confirmDialog({ title: 'Already paid this month', message: `${teacher?.name} is already paid for ${monthName} (${rupees(alreadyPaid.amount)} on ${dayLabel(alreadyPaid.expense_date)}). Add another payment for the same month?`, confirmText: 'Add another payment', danger: false }))) return;
+            } else if (editing && !confirmDuplicate) {
+                if (!(await confirmDialog({ title: 'Save changes?', message: `Save changes to "${particulars.trim()}"?`, confirmText: 'Save changes', danger: false }))) return;
+            }
             setBusy(true); setError(null);
             const fd = new FormData();
             fd.append('expense_date', date); fd.append('category', cat); fd.append('particulars', particulars.trim());
@@ -355,10 +362,10 @@ const ExpenseForm: React.FC<{ expense: Partial<Expense>; meta: Meta; defaultLoca
             try {
                 const r = await fetch(editing ? `/api/expenses/${expense.id}` : '/api/expenses', { method: editing ? 'PUT' : 'POST', credentials: 'include', body: fd });
                 const d = await r.json().catch(() => ({}));
-                if (r.status === 409 && d.duplicate) { setBusy(false); if (window.confirm(d.message)) submit(null, true); return; }
+                if (r.status === 409 && d.duplicate) { setBusy(false); if (await confirmDialog({ title: 'Possible duplicate', message: d.message, confirmText: 'Save anyway', danger: false })) submit(null, true); return; }
                 if (!r.ok) throw new Error(d.message || 'Could not save.');
                 onSaved(editing ? 'Expense updated.' : `Added ${particulars.trim()} · ${rupees(Number(amount))}.`);
-            } catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); setBusy(false); }
+            } catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); toastError(err, 'Could not save.'); setBusy(false); }
         };
 
         const fld = 'mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-900 dark:text-white';

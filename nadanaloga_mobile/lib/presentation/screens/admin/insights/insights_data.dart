@@ -6,6 +6,7 @@ import '../../../../config/theme/app_colors.dart';
 import '../../../../config/theme/app_text_styles.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../di/injection_container.dart';
+import '../../../widgets/app_message.dart';
 
 // The admin "needs attention" data (GET /api/admin/insights) and the small
 // pieces the three insight screens share.
@@ -610,13 +611,13 @@ String insightDate(String? ymd) {
 Future<void> dialPhone(BuildContext context, String phone) async {
   final digits = phone.replaceAll(RegExp(r'[^0-9+]'), '');
   if (digits.isEmpty) return;
-  final messenger = ScaffoldMessenger.of(context);
   try {
     final ok = await launchUrl(Uri(scheme: 'tel', path: digits));
     if (!ok) throw 'no dialer';
   } catch (_) {
-    messenger.showSnackBar(
-        const SnackBar(content: Text('Could not open the dialer.')));
+    if (context.mounted) {
+      AppMessage.error(context, 'Could not open the dialer.');
+    }
   }
 }
 

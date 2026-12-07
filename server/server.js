@@ -3252,7 +3252,29 @@ async function startServer() {
                   FROM users WHERE role = 'Student' AND lower(COALESCE(status, 'active')) NOT IN ('pending', 'rejected')
                 )
                 SELECT mm.period, to_char(mm.start, 'YYYY-MM') AS key,
-                  (SELECT COALESCE(SUM(amount), 0) FROM invoices i WHERE i.billing_period = mm.period AND i.charge_id IS NULL AND i.status <> 'waived')::float AS billed,
+                  -- Same figures as Fee Management for that month: every bill of the
+                  -- period, and the ones of them that are paid.
+                  (SELECT COALESCE(SUM(amount), 0) FROM invoices i WHERE i.billing_period = mm.period)::float AS billed,
+                  (SELECT COALESCE(SUM(amount), 0) FROM invoices i WHERE i.billing_period = mm.period AND lower(i.status) = 'paid')::float AS fee_collected,
+                  -- Collected split the way Fee Management splits it (by the bill's payment).
+                  (SELECT COALESCE(json_object_agg(k, v), '{}'::json) FROM (
+                     SELECT CASE WHEN pm.m = 'cash' THEN 'cash' WHEN pm.m IN ('razorpay', 'online') THEN 'online'
+                                 WHEN pm.m LIKE '%upi%' OR pm.m LIKE '%screenshot%' OR pm.m LIKE '%proof%' THEN 'upi' ELSE 'other' END AS k,
+                            SUM(i.amount)::float AS v
+                     FROM invoices i
+                     LEFT JOIN LATERAL (SELECT lower(COALESCE(payment_method, 'other')) AS m FROM invoice_payments
+                                        WHERE invoice_id = i.id AND status = 'approved' ORDER BY id DESC LIMIT 1) pm ON true
+                     WHERE i.billing_period = mm.period AND lower(i.status) = 'paid' GROUP BY 1) x) AS collected_by_method,
+                  -- What the month's money in was for: this month's fees, older months, extra bills.
+                  (SELECT COALESCE(json_agg(json_build_object('label', y.label, 'amount', y.amount) ORDER BY y.ord, y.label), '[]'::json) FROM (
+                     SELECT CASE WHEN i.charge_id IS NOT NULL THEN 'Extra bills' ELSE COALESCE(i.billing_period, 'Other') || ' fees' END AS label,
+                            CASE WHEN i.charge_id IS NOT NULL THEN 2 WHEN i.billing_period = mm.period THEN 0 ELSE 1 END AS ord,
+                            SUM(p.amount)::float AS amount
+                     FROM invoice_payments p LEFT JOIN invoices i ON i.id = p.invoice_id
+                     WHERE p.status = 'approved' AND p.reversed_at IS NULL
+                       AND COALESCE(p.paid_at::date, p.approved_at::date, p.payment_date) >= mm.start AND COALESCE(p.paid_at::date, p.approved_at::date, p.payment_date) < mm.next
+                     GROUP BY 1, 2) y) AS received_for,
+                  -- All money that came in that month (any month's bill, extra bills).
                   (SELECT COALESCE(SUM(p.amount), 0) FROM invoice_payments p WHERE p.status = 'approved' AND p.reversed_at IS NULL
                      AND COALESCE(p.paid_at::date, p.approved_at::date, p.payment_date) >= mm.start AND COALESCE(p.paid_at::date, p.approved_at::date, p.payment_date) < mm.next)::float AS collected,
                   (SELECT COALESCE(SUM(e.amount), 0) FROM expenses e WHERE COALESCE(e.is_deleted, false) = false AND e.expense_date >= mm.start AND e.expense_date < mm.next)::float AS expenses,

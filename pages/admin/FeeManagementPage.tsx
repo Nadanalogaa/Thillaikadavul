@@ -11,6 +11,7 @@ import ExtraBillsPanel from '../../components/admin/fees/ExtraBillsPanel';
 import OverseasFeesPanel from '../../components/admin/fees/OverseasFeesPanel';
 import { Link } from 'react-router-dom';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 type ActiveTab = 'fees' | 'grades' | 'extra' | 'overseas';
 
@@ -44,12 +45,14 @@ const FeeManagementPage: React.FC = () => {
     }));
 
     const doPurge = async () => {
-        if (!window.confirm('Delete ALL old fee structures (the legacy ₹ amounts)? Students, grades and invoices are NOT affected. This cannot be undone.')) return;
+        if (!(await confirmDialog({ title: 'Delete all old fee structures?', message: 'All legacy fee structures (the old ₹ amounts) will be deleted. Students, grades and invoices are NOT affected. This cannot be undone.', confirmText: 'Delete old fees', danger: true }))) return;
         try {
             const r = await purgeFeeStructures();
             setMessage(r.message || 'Legacy fee structures deleted.');
+            toast.success(r.message || 'Legacy fee structures deleted.');
         } catch (e) {
             setMessage(e instanceof Error ? e.message : 'Failed to delete legacy fees.');
+            toastError(e, 'Failed to delete legacy fees.');
         }
     };
 

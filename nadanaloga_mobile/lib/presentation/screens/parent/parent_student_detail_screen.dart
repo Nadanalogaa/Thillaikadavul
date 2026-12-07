@@ -15,6 +15,7 @@ import '../../../di/injection_container.dart';
 import '../../bloc/parent/parent_bloc.dart';
 import '../../bloc/parent/parent_event.dart';
 import '../../bloc/parent/parent_state.dart';
+import '../../widgets/app_message.dart';
 
 class ParentStudentDetailScreen extends StatefulWidget {
   final int studentId;
@@ -212,25 +213,18 @@ class _ParentStudentDetailScreenState extends State<ParentStudentDetailScreen> w
       if (response.statusCode == 201) {
         if (!mounted) return;
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Payment proof uploaded successfully! ✓'),
-            backgroundColor: Colors.green,
-          ),
-        );
+        AppMessage.success(context, 'Payment proof uploaded successfully');
 
         // Refresh data
         context.read<ParentBloc>().add(RefreshStudentData(widget.studentId));
+      } else if (mounted) {
+        AppMessage.error(context,
+            '${(response.data is Map ? response.data['message'] : null) ?? 'Could not upload the receipt. Please try again.'}');
       }
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to upload receipt: ${e.toString()}'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      AppMessage.error(context, 'Could not upload the receipt. Please try again.');
     } finally {
       if (mounted) {
         setState(() => _uploadingReceipt = false);

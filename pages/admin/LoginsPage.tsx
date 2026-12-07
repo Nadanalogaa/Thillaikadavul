@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import { useTheme } from '../../contexts/ThemeContext';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 interface LoginRow {
     key: string;
@@ -63,9 +64,9 @@ const LoginsPage: React.FC = () => {
             const r = await fetch(url, { method: 'POST', credentials: 'include' });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.message || 'Could not do that.');
-            setNotice(okText);
+            toast.success(okText);
             await load();
-        } catch (e) { setError(e instanceof Error ? e.message : 'Could not do that.'); }
+        } catch (e) { toastError(e, 'Could not do that.'); }
         finally { setBusy(null); }
     };
 
@@ -178,16 +179,29 @@ const LoginsPage: React.FC = () => {
                                     <td className="px-3 py-2.5 whitespace-nowrap text-right">
                                         {r.approve_id && !isTeacherView && (
                                             <button type="button" disabled={!!busy}
-                                                onClick={() => post(`/api/users/${r.approve_id}/approve`, `a${r.key}`, `${r.login_name}: approved. They can sign in now.`)}
+                                                onClick={async () => {
+                                                    if (!(await confirmDialog({
+                                                        title: 'Approve sign-up?',
+                                                        message: `Approve ${r.login_name}? They become active and can sign in.`,
+                                                        confirmText: 'Approve',
+                                                        danger: false,
+                                                    }))) return;
+                                                    post(`/api/users/${r.approve_id}/approve`, `a${r.key}`, `${r.login_name}: approved. They can sign in now.`);
+                                                }}
                                                 className="mr-2 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">
                                                 {busy === `a${r.key}` ? 'Approving…' : 'Approve'}
                                             </button>
                                         )}
                                         {(isTeacherView ? r.teacher_reset_id : r.reset_id) && (
                                             <button type="button" disabled={!!busy}
-                                                onClick={() => {
+                                                onClick={async () => {
                                                     const id = isTeacherView ? r.teacher_reset_id : r.reset_id;
-                                                    if (!window.confirm(`Reset ${isTeacherView ? 'this teacher\'s' : 'this family\'s'} password to "${data?.default_password || 'nadanaloga123'}"? They sign in with ${r.phone || 'their number'} and are asked to set their own.`)) return;
+                                                    if (!(await confirmDialog({
+                                                        title: 'Reset password?',
+                                                        message: `Reset ${isTeacherView ? 'this teacher\'s' : 'this family\'s'} password to "${data?.default_password || 'nadanaloga123'}"? They sign in with ${r.phone || 'their number'} and are asked to set their own.`,
+                                                        confirmText: 'Reset password',
+                                                        danger: true,
+                                                    }))) return;
                                                     post(`/api/users/${id}/reset-password`, `r${r.key}`, `${r.login_name}: password reset to ${data?.default_password || 'nadanaloga123'}.`);
                                                 }}
                                                 className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${dark ? 'border-gray-600 text-gray-200' : 'border-gray-300 text-gray-700 hover:bg-gray-50'} disabled:opacity-50`}>

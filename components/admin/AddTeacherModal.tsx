@@ -4,6 +4,7 @@ import { UserRole, Sex, ClassPreference, EmploymentType, UserStatus } from '../.
 import { getCourses, getBatches } from '../../api';
 import { useTheme } from '../../contexts/ThemeContext';
 import BatchPicker from './BatchPicker';
+import { toast } from '../common/feedback';
 import {
     FormModalShell, Section, Field, FieldGrid, PhotoPicker,
     inputClass, selectClass,
@@ -81,7 +82,7 @@ const AddTeacherModal: React.FC<AddTeacherModalProps> = ({ isOpen, onClose, onSa
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
         if (!formData.name || !formData.email) {
-            alert('Please fill out the teacher\'s name and email.');
+            toast.warning('Please fill out the teacher\'s name and email.');
             return;
         }
         setIsLoading(true);

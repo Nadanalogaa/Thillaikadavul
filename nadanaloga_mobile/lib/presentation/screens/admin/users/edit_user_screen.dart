@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../config/theme/app_colors.dart';
 import '../../../../config/theme/app_text_styles.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../data/models/course_model.dart';
@@ -13,6 +12,7 @@ import '../../../../di/injection_container.dart';
 import '../../../bloc/user_management/user_management_bloc.dart';
 import '../../../bloc/user_management/user_management_event.dart';
 import '../../../bloc/user_management/user_management_state.dart';
+import '../../../widgets/app_message.dart';
 
 class EditUserScreen extends StatefulWidget {
   final int userId;
@@ -98,7 +98,7 @@ class _EditUserScreenState extends State<EditUserScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
     final userData = <String, dynamic>{
@@ -125,6 +125,13 @@ class _EditUserScreenState extends State<EditUserScreen> {
       userData['date_of_joining'] = JoinDateField.format(_joinDate);
     }
 
+    if (!await AppMessage.confirm(context,
+        title: 'Save changes?',
+        message: 'Save changes to ${_nameController.text.trim()}?',
+        confirmLabel: 'Save')) {
+      return;
+    }
+    if (!mounted) return;
     context
         .read<UserManagementBloc>()
         .add(UpdateUser(userId: widget.userId, userData: userData));
@@ -135,17 +142,10 @@ class _EditUserScreenState extends State<EditUserScreen> {
     return BlocListener<UserManagementBloc, UserManagementState>(
       listener: (context, state) {
         if (state is UserManagementOperationSuccess) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(state.message)),
-          );
+          AppMessage.success(context, state.message);
           context.pop();
         } else if (state is UserManagementError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(state.message),
-              backgroundColor: AppColors.error,
-            ),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

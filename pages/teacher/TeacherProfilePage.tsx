@@ -30,6 +30,7 @@ import { Sex, ClassPreference, EmploymentType } from '../../types';
 import { updateUserProfile, getCourses } from '../../api';
 import { COUNTRIES } from '../../constants';
 import { useTheme } from '../../contexts/ThemeContext';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 const InfoField: React.FC<{ 
     label: string; 
@@ -141,6 +142,7 @@ const TeacherProfilePage: React.FC = () => {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!(await confirmDialog({ title: 'Save changes to your profile?', confirmText: 'Save changes', danger: false }))) return;
         setIsLoading(true);
         setError(null);
         setSuccess(null);
@@ -148,6 +150,7 @@ const TeacherProfilePage: React.FC = () => {
         try {
             const updatedUser = await updateUserProfile(formData as UserType);
             setSuccess('Profile updated successfully!');
+            toast.success('Your profile was updated.', 'Saved successfully');
             onUpdate(updatedUser);
             setIsEditing(false);
             
@@ -155,6 +158,7 @@ const TeacherProfilePage: React.FC = () => {
             setTimeout(() => setSuccess(null), 3000);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to update profile');
+            toastError(err, 'Failed to update profile');
         } finally {
             setIsLoading(false);
         }

@@ -6,6 +6,7 @@ import '../../../../config/theme/app_text_styles.dart';
 import '../../../bloc/trash/trash_bloc.dart';
 import '../../../bloc/trash/trash_event.dart';
 import '../../../bloc/trash/trash_state.dart';
+import '../../../widgets/app_message.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../../core/utils/admin_role.dart';
@@ -22,17 +23,10 @@ class TrashScreen extends StatelessWidget {
       body: BlocConsumer<TrashBloc, TrashState>(
         listener: (context, state) {
           if (state is TrashOperationSuccess) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(state.message)),
-            );
+            AppMessage.success(context, state.message);
             context.read<TrashBloc>().add(LoadTrashedUsers());
           } else if (state is TrashError) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error,
-              ),
-            );
+            AppMessage.error(context, state.message);
           }
         },
         builder: (context, state) {
@@ -118,7 +112,15 @@ class TrashScreen extends StatelessWidget {
                             icon: const Icon(Icons.restore),
                             color: AppColors.success,
                             tooltip: 'Restore',
-                            onPressed: () {
+                            onPressed: () async {
+                              if (!await AppMessage.confirm(context,
+                                  title: 'Restore ${user.name}?',
+                                  message:
+                                      '${user.name} will be moved out of Trash.',
+                                  confirmLabel: 'Restore')) {
+                                return;
+                              }
+                              if (!context.mounted) return;
                               context
                                   .read<TrashBloc>()
                                   .add(RestoreUser(user.id));

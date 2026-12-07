@@ -8,6 +8,7 @@ import '../../../bloc/auth/auth_state.dart';
 import '../../../bloc/notification/notification_bloc.dart';
 import '../../../bloc/notification/notification_bloc_event.dart';
 import '../../../bloc/notification/notification_bloc_state.dart';
+import '../../../widgets/app_message.dart';
 import '../../../widgets/empty_state_widget.dart';
 import 'notification_targets.dart';
 
@@ -110,17 +111,10 @@ class _NotificationListScreenState extends State<NotificationListScreen> {
       body: BlocConsumer<NotificationBloc, NotificationBlocState>(
         listener: (context, state) {
           if (state is NotificationBlocOperationSuccess) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(state.message)),
-            );
+            AppMessage.success(context, state.message);
             _reloadNotifications();
           } else if (state is NotificationBlocError) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error,
-              ),
-            );
+            AppMessage.error(context, state.message);
           }
         },
         builder: (context, state) {

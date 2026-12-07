@@ -3,6 +3,7 @@ import type { FeeRosterBill } from '../../../types';
 import { adjustInvoice } from '../../../api';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { formatRupees } from './feeUi';
+import { toastError } from '../../common/feedback';
 
 // Office adjustment of one unpaid bill, done by hand (attendance is not fully
 // tracked yet): "On leave" waives the month, "Reduce" sets a lower amount. The
@@ -42,7 +43,7 @@ const AdjustBillModal: React.FC<{
         try {
             await adjustInvoice(bill.id, { mode, amount: mode === 'reduce' ? Number(amount) : undefined, reason: reason.trim() || (mode === 'waive' ? 'On leave' : '') });
             onClose(true);
-        } catch (e) { setError(e instanceof Error ? e.message : 'Could not adjust the bill.'); }
+        } catch (e) { setError(e instanceof Error ? e.message : 'Could not adjust the bill.'); toastError(e, 'Could not adjust the bill.'); }
         finally { setBusy(false); }
     };
 

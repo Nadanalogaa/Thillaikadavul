@@ -4,6 +4,7 @@ import {
   saveNotificationSettings,
   type NotificationEventSetting,
 } from '../../api';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 // Admin → Notifications. One row per thing the academy tells people about,
 // with the channels it may use. All three off means that event notifies nobody.
@@ -61,14 +62,22 @@ const NotificationSettingsPage: React.FC = () => {
     !e.channels.in_app && !e.channels.push && !e.channels.email;
 
   const handleSave = async () => {
+    if (!(await confirmDialog({
+      title: 'Save changes?',
+      message: 'Save changes to the notification settings? Families and staff are notified using the new channels from now on.',
+      confirmText: 'Save changes',
+      danger: false,
+    }))) return;
     setSaving(true);
     setError(null);
     try {
       await saveNotificationSettings(events);
       setSaved(true);
       setDirty(false);
+      toast.success('Notification settings saved successfully');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not save.');
+      toastError(e, 'Could not save.');
     } finally {
       setSaving(false);
     }

@@ -9,6 +9,7 @@ import '../../../../data/models/course_model.dart';
 import '../../../../data/models/student_discount_model.dart';
 import '../../../../data/models/user_model.dart';
 import '../../../../di/injection_container.dart';
+import '../../../widgets/app_message.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../../core/utils/admin_role.dart';
 
@@ -159,9 +160,7 @@ class _CourseDiscountsTabState extends State<_CourseDiscountsTab> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading data: $e')),
-        );
+        AppMessage.error(context, 'Error loading data: $e');
       }
     }
     if (mounted) setState(() => _loading = false);
@@ -170,24 +169,17 @@ class _CourseDiscountsTabState extends State<_CourseDiscountsTab> {
   Future<void> _createDiscounts() async {
     if (!_formKey.currentState!.validate()) return;
     if (_selectedCourseId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select a course')),
-      );
+      AppMessage.warning(context, 'Please select a course');
       return;
     }
     if (_selectedStudentIds.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select at least one student')),
-      );
+      AppMessage.warning(context, 'Please select at least one student');
       return;
     }
 
     final discount = double.tryParse(_discountController.text);
     if (discount == null || discount <= 0 || discount > 100) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Please enter a valid discount between 0 and 100')),
-      );
+      AppMessage.warning(context, 'Please enter a valid discount between 0 and 100');
       return;
     }
 
@@ -205,11 +197,7 @@ class _CourseDiscountsTabState extends State<_CourseDiscountsTab> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text(
-                'Successfully created ${_selectedStudentIds.length} discounts')),
-      );
+      AppMessage.success(context, 'Successfully created ${_selectedStudentIds.length} discounts');
 
       // Reset form
       _selectedCourseId = null;
@@ -221,9 +209,7 @@ class _CourseDiscountsTabState extends State<_CourseDiscountsTab> {
       await _loadData();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error creating discounts: $e')),
-      );
+      AppMessage.error(context, 'Error creating discounts: $e');
     }
   }
 
@@ -235,15 +221,11 @@ class _CourseDiscountsTabState extends State<_CourseDiscountsTab> {
         showErrorSnack(context, serverMessage(r, 'Could not delete the discount.'));
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Discount deleted successfully')),
-      );
+      AppMessage.success(context, 'Discount deleted successfully');
       await _loadData();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error deleting discount: $e')),
-      );
+      AppMessage.error(context, 'Error deleting discount: $e');
     }
   }
 
@@ -634,9 +616,7 @@ class _BatchDiscountsTabState extends State<_BatchDiscountsTab> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading data: $e')),
-        );
+        AppMessage.error(context, 'Error loading data: $e');
       }
     }
     if (mounted) setState(() => _loading = false);
@@ -653,24 +633,17 @@ class _BatchDiscountsTabState extends State<_BatchDiscountsTab> {
   Future<void> _createDiscounts() async {
     if (!_formKey.currentState!.validate()) return;
     if (_selectedCourseId == null || _selectedBatchId == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select course and batch')),
-      );
+      AppMessage.warning(context, 'Please select course and batch');
       return;
     }
     if (_selectedStudentIds.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select at least one student')),
-      );
+      AppMessage.warning(context, 'Please select at least one student');
       return;
     }
 
     final discount = double.tryParse(_discountController.text);
     if (discount == null || discount <= 0 || discount > 100) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Please enter a valid discount between 0 and 100')),
-      );
+      AppMessage.warning(context, 'Please enter a valid discount between 0 and 100');
       return;
     }
 
@@ -689,11 +662,7 @@ class _BatchDiscountsTabState extends State<_BatchDiscountsTab> {
 
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text(
-                'Successfully created ${_selectedStudentIds.length} discounts')),
-      );
+      AppMessage.success(context, 'Successfully created ${_selectedStudentIds.length} discounts');
 
       // Reset form
       _selectedCourseId = null;
@@ -707,9 +676,7 @@ class _BatchDiscountsTabState extends State<_BatchDiscountsTab> {
       await _loadData();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error creating discounts: $e')),
-      );
+      AppMessage.error(context, 'Error creating discounts: $e');
     }
   }
 
@@ -721,15 +688,11 @@ class _BatchDiscountsTabState extends State<_BatchDiscountsTab> {
         showErrorSnack(context, serverMessage(r, 'Could not delete the discount.'));
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Discount deleted successfully')),
-      );
+      AppMessage.success(context, 'Discount deleted successfully');
       await _loadData();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error deleting discount: $e')),
-      );
+      AppMessage.error(context, 'Error deleting discount: $e');
     }
   }
 

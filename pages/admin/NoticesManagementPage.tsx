@@ -8,6 +8,7 @@ import Modal from '../../components/Modal';
 import ModalHeader from '../../components/ModalHeader';
 import SendContentNotificationModal from '../../components/admin/SendContentNotificationModal';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 const NoticeForm: React.FC<{ notice?: Partial<Notice>, onSave: (notice: Partial<Notice>) => void, isLoading: boolean }> = ({ notice, onSave, isLoading }) => {
     const [formData, setFormData] = useState<Partial<Notice>>({});
@@ -93,6 +94,12 @@ const NoticesManagementPage: React.FC = () => {
     }, [fetchData]);
 
     const handleSave = async (notice: Partial<Notice>) => {
+        if (notice.id && !(await confirmDialog({
+            title: 'Save changes?',
+            message: `Save changes to ${notice.title ? `"${notice.title}"` : 'this notice'}?`,
+            confirmText: 'Save changes',
+            danger: false,
+        }))) return;
         setIsFormLoading(true);
         try {
             if (notice.id) {
@@ -101,22 +108,29 @@ const NoticesManagementPage: React.FC = () => {
                 await addNotice(notice as Omit<Notice, 'id'>);
             }
             setEditingNotice(null);
+            toast.success(notice.id ? 'Notice saved successfully' : 'Notice added successfully');
             await fetchData();
         } catch (err) {
-            alert(err instanceof Error ? err.message : 'Failed to save notice.');
+            toastError(err, 'Failed to save notice.');
         } finally {
             setIsFormLoading(false);
         }
     };
     
     const handleDelete = async (id: string) => {
-        if (window.confirm('Are you sure you want to delete this notice?')) {
-            try {
-                await deleteNotice(id);
-                await fetchData();
-            } catch (err) {
-                 alert(err instanceof Error ? err.message : 'Failed to delete notice.');
-            }
+        const n = notices.find(x => x.id === id);
+        if (!(await confirmDialog({
+            title: 'Delete notice?',
+            message: `${n?.title ? `"${n.title}"` : 'This notice'} will be deleted. This cannot be undone.`,
+            confirmText: 'Delete',
+            danger: true,
+        }))) return;
+        try {
+            await deleteNotice(id);
+            toast.success('Notice deleted');
+            await fetchData();
+        } catch (err) {
+            toastError(err, 'Failed to delete notice.');
         }
     };
 

@@ -11,6 +11,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/payments/web_razorpay.dart';
 import '../../../core/utils/fee_format.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 import '../../widgets/empty_state_widget.dart';
 import '../../widgets/receipt_sheet.dart';
 
@@ -93,12 +94,8 @@ class _StudentFeesScreenState extends State<StudentFeesScreen>
       final response = await _apiClient.createRazorpayOrder(invoice.id);
       if (response.statusCode != 200 || response.data == null) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(response.data?['message'] ?? 'Could not start payment.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        AppMessage.error(
+            context, '${response.data?['message'] ?? 'Could not start payment.'}');
         return;
       }
       final data = response.data as Map<String, dynamic>;
@@ -132,9 +129,7 @@ class _StudentFeesScreenState extends State<StudentFeesScreen>
           onFailure: (message) {
             _payingInvoice = null;
             if (!mounted || message == 'Payment cancelled.') return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(message), backgroundColor: AppColors.error),
-            );
+            AppMessage.error(context, message);
           },
         );
         return;
@@ -142,9 +137,7 @@ class _StudentFeesScreenState extends State<StudentFeesScreen>
       _razorpay.open(options);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e'), backgroundColor: AppColors.error),
-      );
+      AppMessage.error(context, 'Could not start payment. Please try again.');
     }
   }
 
@@ -158,22 +151,12 @@ class _StudentFeesScreenState extends State<StudentFeesScreen>
         invoiceId: invoice?.id ?? 0,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Payment successful! ✓ Invoice marked paid.'),
-          backgroundColor: Colors.green,
-        ),
-      );
+      AppMessage.success(context, 'Payment successful! Invoice marked paid.');
       widget.onRefresh();
     } catch (e) {
       if (!mounted) return;
       // Payment went through at Razorpay; the webhook will still confirm it.
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Payment received. It will reflect shortly.'),
-          backgroundColor: AppColors.info,
-        ),
-      );
+      AppMessage.info(context, 'Payment received. It will reflect shortly.');
       widget.onRefresh();
     } finally {
       _payingInvoice = null;
@@ -183,12 +166,7 @@ class _StudentFeesScreenState extends State<StudentFeesScreen>
   void _onPaymentError(PaymentFailureResponse res) {
     _payingInvoice = null;
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(res.message ?? 'Payment cancelled or failed.'),
-        backgroundColor: AppColors.error,
-      ),
-    );
+    AppMessage.error(context, res.message ?? 'Payment cancelled or failed.');
   }
 
   void _onExternalWallet(ExternalWalletResponse res) {
@@ -386,25 +364,18 @@ class _StudentFeesScreenState extends State<StudentFeesScreen>
       if (response.statusCode == 201) {
         if (!mounted) return;
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Payment proof uploaded successfully! ✓'),
-            backgroundColor: Colors.green,
-          ),
-        );
+        AppMessage.success(context, 'Payment proof uploaded successfully');
 
         // Refresh data
         widget.onRefresh();
+      } else if (mounted) {
+        AppMessage.error(context,
+            '${(response.data is Map ? response.data['message'] : null) ?? 'Could not upload the receipt. Please try again.'}');
       }
     } catch (e) {
       if (!mounted) return;
 
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Failed to upload receipt: ${e.toString()}'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      AppMessage.error(context, 'Could not upload the receipt. Please try again.');
     } finally {
       if (mounted) {
         setState(() => _uploadingReceipt = false);

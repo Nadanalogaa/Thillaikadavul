@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { toast, toastError } from '../common/feedback';
 
 // Family home (website): extra bills from the academy (costumes, exam fees,
 // events…) beyond this month's fee, and items the family can order for a
@@ -74,7 +75,7 @@ const FamilyExtraBills: React.FC<{ otherDue: number; otherBills: number; dark: b
             )}
             {ordering && (
                 <OrderDialog item={ordering} dark={dark} onClose={() => setOrdering(null)}
-                    onOrdered={m => { setOrdering(null); setMsg(m); load(); reloadTotals(); }} />
+                    onOrdered={m => { setOrdering(null); setMsg(m); toast.success(m, 'Order placed'); load(); reloadTotals(); }} />
             )}
         </div>
     );
@@ -102,6 +103,7 @@ const OrderDialog: React.FC<{ item: Orderable; dark: boolean; onClose: () => voi
             onOrdered(`Ordered ${item.title}${option ? ` (${option})` : ''} for ${who}. ${rupees(unit * qty)} is added to your bills.`);
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Could not place the order.');
+            toastError(e, 'Could not place the order.');
             setBusy(false);
         }
     };

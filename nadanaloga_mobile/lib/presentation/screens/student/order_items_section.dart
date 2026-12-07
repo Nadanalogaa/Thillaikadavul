@@ -5,6 +5,7 @@ import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/fee_format.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 
 double _n(dynamic v) => v is num ? v.toDouble() : double.tryParse('$v') ?? 0;
 int _i(dynamic v) => v is int ? v : int.tryParse('$v') ?? 0;
@@ -66,10 +67,7 @@ class _ItemCard extends StatelessWidget {
       builder: (_) => _OrderSheet(item: item),
     );
     if (ok == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Added to your bills — pay it under Fees'),
-        backgroundColor: AppColors.success,
-      ));
+      AppMessage.success(context, 'Added to your bills — pay it under Fees');
       onOrdered();
     }
   }

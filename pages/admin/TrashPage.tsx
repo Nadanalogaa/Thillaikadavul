@@ -7,6 +7,7 @@ import AdminLayout from '../../components/admin/AdminLayout';
 import { useTheme } from '../../contexts/ThemeContext';
 import { displayEmail } from '../../utils/displayEmail';
 import { isSuperAdmin, SUPER_ADMIN_ONLY } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 const TrashPage: React.FC = () => {
     const canDelete = isSuperAdmin();
@@ -33,24 +34,36 @@ const TrashPage: React.FC = () => {
     }, [fetchData]);
 
     const handleRestore = async (userId: string) => {
-        if (window.confirm('Are you sure you want to restore this user?')) {
-            try {
-                await restoreUser(userId);
-                setTrashedUsers(prev => prev.filter(u => u.id !== userId));
-            } catch (err) {
-                alert(err instanceof Error ? err.message : 'Failed to restore user.');
-            }
+        const name = trashedUsers.find(u => u.id === userId)?.name || 'This user';
+        if (!(await confirmDialog({
+            title: 'Restore from trash?',
+            message: `${name} will be restored and appear in the lists again.`,
+            confirmText: 'Restore',
+            danger: false,
+        }))) return;
+        try {
+            await restoreUser(userId);
+            setTrashedUsers(prev => prev.filter(u => u.id !== userId));
+            toast.success(`${name} restored`);
+        } catch (err) {
+            toastError(err, 'Failed to restore user.');
         }
     };
 
     const handlePermanentDelete = async (userId: string) => {
-        if (window.confirm('Are you sure you want to permanently delete this user? This action CANNOT be undone.')) {
-            try {
-                await deleteUserPermanently(userId);
-                setTrashedUsers(prev => prev.filter(u => u.id !== userId));
-            } catch (err) {
-                alert(err instanceof Error ? err.message : 'Failed to permanently delete user.');
-            }
+        const name = trashedUsers.find(u => u.id === userId)?.name || 'This user';
+        if (!(await confirmDialog({
+            title: 'Delete permanently?',
+            message: `${name} will be permanently deleted. This action CANNOT be undone.`,
+            confirmText: 'Delete permanently',
+            danger: true,
+        }))) return;
+        try {
+            await deleteUserPermanently(userId);
+            setTrashedUsers(prev => prev.filter(u => u.id !== userId));
+            toast.success(`${name} permanently deleted`);
+        } catch (err) {
+            toastError(err, 'Failed to permanently delete user.');
         }
     };
     

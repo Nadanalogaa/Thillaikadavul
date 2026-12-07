@@ -18,6 +18,7 @@ import '../../../widgets/empty_state_widget.dart';
 import 'extra_bills_tab.dart';
 import 'fees_roster_tab.dart';
 import '../../../../core/utils/admin_role.dart';
+import '../../../widgets/app_message.dart';
 
 class FeeManagementScreen extends StatefulWidget {
   const FeeManagementScreen({super.key});
@@ -70,13 +71,11 @@ class _FeeManagementScreenState extends State<FeeManagementScreen>
       final r = await sl<ApiClient>().purgeLegacyInvoices();
       if (!mounted) return;
       final msg = r.data is Map ? (r.data['message'] ?? 'Cleared') : 'Cleared';
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$msg — now tap Generate.'), backgroundColor: AppColors.success));
+      AppMessage.success(context, '$msg — now tap Generate.');
       _rosterKey.currentState?.reload();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e'), backgroundColor: AppColors.error));
+        AppMessage.error(context, 'Failed: $e');
       }
     }
   }
@@ -232,14 +231,9 @@ class _FeeManagementScreenState extends State<FeeManagementScreen>
       body: BlocListener<FeeBloc, FeeState>(
         listener: (context, state) {
           if (state is FeeOperationSuccess) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text(state.message)));
+            AppMessage.success(context, state.message);
           } else if (state is FeeError) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                  content: Text(state.message),
-                  backgroundColor: AppColors.error),
-            );
+            AppMessage.error(context, state.message);
           }
         },
         child: TabBarView(

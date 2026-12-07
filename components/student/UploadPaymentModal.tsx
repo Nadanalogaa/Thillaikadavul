@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import Modal from '../Modal';
+import { toastError } from '../common/feedback';
 
 // Families pay the academy by UPI (or cash at the office) and upload the
 // payment screenshot here; the academy checks it and marks the bill(s) paid.
@@ -42,6 +43,7 @@ const UploadPaymentModal: React.FC<{
             onDone(`Screenshot sent for ${rupees(total)}. The academy will check it and mark ${bills.length === 1 ? 'the bill' : 'the bills'} paid.`);
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Could not upload the screenshot.');
+            toastError(e, 'Could not upload the screenshot.');
             setBusy(false);
         }
     };

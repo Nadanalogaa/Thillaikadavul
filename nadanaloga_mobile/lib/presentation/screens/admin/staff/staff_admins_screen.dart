@@ -10,6 +10,7 @@ import '../../../../core/utils/fee_format.dart';
 import '../../../../di/injection_container.dart';
 import '../../../bloc/auth/auth_bloc.dart';
 import '../../../bloc/auth/auth_state.dart';
+import '../../../widgets/app_message.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/user_avatar.dart';
 import '../expenses/expense_data.dart';
@@ -116,8 +117,7 @@ class _StaffAdminsScreenState extends State<StaffAdminsScreen> {
     }
   }
 
-  void _ok(String msg) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(msg), backgroundColor: AppColors.success));
+  void _ok(String msg) => AppMessage.success(context, msg);
 
   Future<bool> _update(_Staff s, Map<String, dynamic> body, String done) async {
     setState(() => _busy.add(s.id));
@@ -129,9 +129,9 @@ class _StaffAdminsScreenState extends State<StaffAdminsScreen> {
         await _load();
         return true;
       }
-      showErrorSnack(context, serverMessage(r, 'Could not update the admin.'));
+      AppMessage.error(context, serverMessage(r, 'Could not update the admin.'));
     } catch (_) {
-      if (mounted) showErrorSnack(context, 'Connection error. Please try again.');
+      if (mounted) AppMessage.error(context, 'Connection error. Please try again.');
     } finally {
       if (mounted) setState(() => _busy.remove(s.id));
     }
@@ -151,10 +151,10 @@ class _StaffAdminsScreenState extends State<StaffAdminsScreen> {
         _ok('${res['name']} can now sign in with ${res['email']}.');
         _load();
       } else {
-        showErrorSnack(context, serverMessage(r, 'Could not add the admin.'));
+        AppMessage.error(context, serverMessage(r, 'Could not add the admin.'));
       }
     } catch (_) {
-      if (mounted) showErrorSnack(context, 'Connection error. Please try again.');
+      if (mounted) AppMessage.error(context, 'Connection error. Please try again.');
     }
   }
 
@@ -164,7 +164,14 @@ class _StaffAdminsScreenState extends State<StaffAdminsScreen> {
       builder: (_) => _StaffForm(existing: s),
     );
     if (res == null || !mounted) return;
-    await _update(s, res, 'Saved.');
+    if (!await AppMessage.confirm(context,
+        title: 'Save changes?',
+        message: 'Save changes to ${s.name}?',
+        confirmLabel: 'Save')) {
+      return;
+    }
+    if (!mounted) return;
+    await _update(s, res, 'Changes to ${s.name} saved successfully');
   }
 
   Future<void> _resetPassword(_Staff s) async {
@@ -210,10 +217,10 @@ class _StaffAdminsScreenState extends State<StaffAdminsScreen> {
         _ok('${s.name} removed.');
         await _load();
       } else {
-        showErrorSnack(context, serverMessage(r, 'Could not remove the admin.'));
+        AppMessage.error(context, serverMessage(r, 'Could not remove the admin.'));
       }
     } catch (_) {
-      if (mounted) showErrorSnack(context, 'Connection error. Please try again.');
+      if (mounted) AppMessage.error(context, 'Connection error. Please try again.');
     } finally {
       if (mounted) setState(() => _busy.remove(s.id));
     }

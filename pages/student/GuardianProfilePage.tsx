@@ -8,6 +8,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { COUNTRIES } from '../../constants';
 import BeautifulLoader from '../../components/BeautifulLoader';
 import DashboardHeader from '../../components/DashboardHeader';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 const getGuardianEmail = (email?: string): string => {
     if (!email) return '';
@@ -56,6 +57,7 @@ const GuardianProfilePage: React.FC = () => {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!(await confirmDialog({ title: 'Save changes to your profile?', confirmText: 'Save changes', danger: false }))) return;
         setIsLoading(true);
         setError(null);
         setSuccess(null);
@@ -66,8 +68,10 @@ const GuardianProfilePage: React.FC = () => {
             }
             setCurrentUser(updatedUser);
             setSuccess('Profile updated successfully!');
+            toast.success('Your profile was updated.', 'Saved successfully');
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to update profile.');
+            toastError(err, 'Failed to update profile.');
         } finally {
             setIsLoading(false);
         }

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../config/theme/app_colors.dart';
 import '../../../../config/theme/app_text_styles.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../data/models/salary_model.dart';
@@ -11,6 +10,7 @@ import '../../../../di/injection_container.dart';
 import '../../../bloc/salary/salary_bloc.dart';
 import '../../../bloc/salary/salary_event.dart';
 import '../../../bloc/salary/salary_state.dart';
+import '../../../widgets/app_message.dart';
 
 class SalaryConfigFormScreen extends StatefulWidget {
   final int? salaryId;
@@ -92,7 +92,7 @@ class _SalaryConfigFormScreenState extends State<SalaryConfigFormScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
     final employee = _employees.where((e) => e.id == _userId).firstOrNull;
@@ -117,6 +117,13 @@ class _SalaryConfigFormScreenState extends State<SalaryConfigFormScreen> {
     };
 
     if (widget.isEditing) {
+      if (!await AppMessage.confirm(context,
+          title: 'Save changes?',
+          message: 'Save changes to this salary config?',
+          confirmLabel: 'Save')) {
+        return;
+      }
+      if (!mounted) return;
       context
           .read<SalaryBloc>()
           .add(UpdateSalary(id: widget.salaryId!, data: data));
@@ -130,15 +137,10 @@ class _SalaryConfigFormScreenState extends State<SalaryConfigFormScreen> {
     return BlocListener<SalaryBloc, SalaryState>(
       listener: (context, state) {
         if (state is SalaryOperationSuccess) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(state.message)));
+          AppMessage.success(context, state.message);
           context.pop(true);
         } else if (state is SalaryError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

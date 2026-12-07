@@ -13,6 +13,7 @@ import '../../../../core/utils/fee_format.dart';
 import '../../../../di/injection_container.dart';
 import '../../../widgets/confirm_dialog.dart';
 import 'expense_data.dart';
+import '../../../widgets/app_message.dart';
 
 /// Add or edit one expense. Pops `true` once saved.
 ///
@@ -347,7 +348,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
       }
       if (bytes == null || name == null) return;
       if (bytes.length > _maxBytes) {
-        if (mounted) showErrorSnack(context, 'The file is larger than 10 MB.');
+        if (mounted) AppMessage.warning(context, 'The file is larger than 10 MB.');
         return;
       }
       setState(() {
@@ -355,7 +356,7 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
         _fileName = name;
       });
     } catch (e) {
-      if (mounted) showErrorSnack(context, 'Could not attach the file.');
+      if (mounted) AppMessage.error(context, 'Could not attach the file.');
     }
   }
 
@@ -423,8 +424,17 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
     final formOk = _formKey.currentState?.validate() ?? false;
     final missing = _missing();
     if (!formOk || missing != null) {
-      if (missing != null) showErrorSnack(context, missing);
+      if (missing != null) AppMessage.warning(context, missing);
       return;
+    }
+    if (_isEdit) {
+      final ok = await AppMessage.confirm(
+        context,
+        title: 'Save changes?',
+        message: 'Save changes to this expense?',
+        confirmLabel: 'Save',
+      );
+      if (!ok || !mounted) return;
     }
     // Paying a teacher twice for the same month: ask first.
     final dup = _alreadyPaid;
@@ -460,16 +470,13 @@ class _ExpenseFormScreenState extends State<ExpenseFormScreen> {
       final code = r.statusCode ?? 0;
       if (code >= 200 && code < 300) {
         final amount = FeeFormat.rupees(num.tryParse(_amount.text.trim()) ?? 0);
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(_isEdit ? 'Expense updated.' : 'Added $_particularsValue · $amount.'),
-          backgroundColor: AppColors.success,
-        ));
+        AppMessage.success(context, _isEdit ? 'Expense updated.' : 'Added $_particularsValue · $amount.');
         Navigator.of(context).pop(true);
         return;
       }
-      showErrorSnack(context, serverMessage(r, 'Could not save the expense.'));
+      AppMessage.error(context, serverMessage(r, 'Could not save the expense.'));
     } catch (_) {
-      if (mounted) showErrorSnack(context, 'Connection error. Please try again.');
+      if (mounted) AppMessage.error(context, 'Connection error. Please try again.');
     }
     if (mounted) setState(() => _saving = false);
   }

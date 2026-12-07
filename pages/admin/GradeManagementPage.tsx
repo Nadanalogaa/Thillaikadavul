@@ -6,6 +6,7 @@ import AdminLayout from '../../components/admin/AdminLayout';
 import Modal from '../../components/Modal';
 import ModalHeader from '../../components/ModalHeader';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 interface Grade {
   id?: number;
@@ -113,6 +114,12 @@ const GradeManagementPage: React.FC = () => {
   useEffect(() => { fetchData(); }, [fetchData]);
 
   const handleSave = async (grade: Partial<Grade>) => {
+    if (grade.id && !(await confirmDialog({
+      title: 'Save changes?',
+      message: `Save changes to ${grade.name ? `"${grade.name}"` : 'this grade'}?`,
+      confirmText: 'Save changes',
+      danger: false,
+    }))) return;
     setIsFormLoading(true);
     try {
       if (grade.id) {
@@ -121,9 +128,10 @@ const GradeManagementPage: React.FC = () => {
         await createGrade(grade);
       }
       setEditing(null);
+      toast.success(grade.id ? 'Grade saved successfully' : 'Grade added successfully');
       await fetchData();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to save grade.');
+      toastError(err, 'Failed to save grade.');
     } finally {
       setIsFormLoading(false);
     }
@@ -131,13 +139,19 @@ const GradeManagementPage: React.FC = () => {
 
   const handleDelete = async (id?: number) => {
     if (!id) return;
-    if (window.confirm('Delete this grade? Existing invoices are not affected.')) {
-      try {
-        await deleteGrade(id);
-        await fetchData();
-      } catch (err) {
-        alert(err instanceof Error ? err.message : 'Failed to delete grade.');
-      }
+    const grade = grades.find(g => g.id === id);
+    if (!(await confirmDialog({
+      title: 'Delete grade?',
+      message: `${grade?.name ? `"${grade.name}"` : 'This grade'} will be deleted. Existing invoices are not affected.`,
+      confirmText: 'Delete',
+      danger: true,
+    }))) return;
+    try {
+      await deleteGrade(id);
+      toast.success('Grade deleted');
+      await fetchData();
+    } catch (err) {
+      toastError(err, 'Failed to delete grade.');
     }
   };
 

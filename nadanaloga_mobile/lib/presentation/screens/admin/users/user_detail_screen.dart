@@ -17,6 +17,7 @@ import '../../../bloc/auth/auth_state.dart';
 import '../../../bloc/user_management/user_management_bloc.dart';
 import '../../../bloc/user_management/user_management_event.dart';
 import '../../../bloc/user_management/user_management_state.dart';
+import '../../../widgets/app_message.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/role_badge.dart';
 import '../../../../core/utils/admin_role.dart';
@@ -124,17 +125,10 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     return BlocListener<UserManagementBloc, UserManagementState>(
       listener: (context, state) {
         if (state is UserManagementOperationSuccess) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(state.message)),
-          );
+          AppMessage.success(context, state.message);
           _loadUser();
         } else if (state is UserManagementError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(state.message),
-              backgroundColor: AppColors.error,
-            ),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(
@@ -453,8 +447,17 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
           confirmColor: AppColors.error,
         );
         if (confirmed == true && mounted) {
-          context.read<UserManagementBloc>().add(DeleteUser(user.id));
-          context.pop();
+          // Wait for the result so the "deleted" / error message is shown
+          // before leaving (this screen owns the bloc).
+          final bloc = context.read<UserManagementBloc>();
+          bloc.add(DeleteUser(user.id));
+          final result = await bloc.stream
+              .firstWhere((s) =>
+                  s is UserManagementOperationSuccess ||
+                  s is UserManagementError)
+              .catchError((_) => const UserManagementError(''));
+          if (!mounted) return;
+          if (result is UserManagementOperationSuccess) context.pop();
         }
         break;
     }
@@ -552,34 +555,20 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                             if (!mounted) return;
                             if (resp.statusCode == 201) {
                               Navigator.of(dialogContext).pop();
-                              ScaffoldMessenger.of(this.context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Child added to family'),
-                                  backgroundColor: AppColors.success,
-                                ),
-                              );
+                              AppMessage.success(
+                                  this.context, 'Child added to family');
                               _loadUser();
                             } else {
                               setDialogState(() => isSaving = false);
-                              ScaffoldMessenger.of(this.context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    resp.data?['message'] ??
-                                        'Failed to add child',
-                                  ),
-                                  backgroundColor: AppColors.error,
-                                ),
-                              );
+                              AppMessage.error(
+                                  this.context,
+                                  resp.data?['message'] ??
+                                      'Failed to add child');
                             }
                           } catch (e) {
                             if (!mounted) return;
                             setDialogState(() => isSaving = false);
-                            ScaffoldMessenger.of(this.context).showSnackBar(
-                              SnackBar(
-                                content: Text('Error: $e'),
-                                backgroundColor: AppColors.error,
-                              ),
-                            );
+                            AppMessage.error(this.context, 'Error: $e');
                           }
                         },
                   child: isSaving
@@ -832,6 +821,15 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                   onPressed: saving
                       ? null
                       : () async {
+                          if (!await AppMessage.confirm(this.context,
+                              title: 'Remove grade?',
+                              message:
+                                  'Remove this grade from ${student.name}?',
+                              confirmLabel: 'Remove',
+                              danger: true)) {
+                            return;
+                          }
+                          if (!mounted) return;
                           setDialog(() => saving = true);
                           try {
                             final r = await sl<ApiClient>()
@@ -841,31 +839,20 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                             if (r.statusCode == 200 ||
                                 r.statusCode == 204) {
                               Navigator.of(dialogContext).pop();
-                              ScaffoldMessenger.of(this.context)
-                                  .showSnackBar(
-                                const SnackBar(
-                                    content: Text('Grade removed'),
-                                    backgroundColor: AppColors.warning),
-                              );
+                              AppMessage.success(
+                                  this.context, 'Grade removed');
                               _loadUser();
                             } else {
                               setDialog(() => saving = false);
-                              ScaffoldMessenger.of(this.context)
-                                  .showSnackBar(
-                                SnackBar(
-                                    content: Text(r.data?['message'] ??
-                                        'Failed to remove grade'),
-                                    backgroundColor: AppColors.error),
-                              );
+                              AppMessage.error(
+                                  this.context,
+                                  r.data?['message'] ??
+                                      'Failed to remove grade');
                             }
                           } catch (e) {
                             if (!mounted) return;
                             setDialog(() => saving = false);
-                            ScaffoldMessenger.of(this.context).showSnackBar(
-                              SnackBar(
-                                  content: Text('Error: $e'),
-                                  backgroundColor: AppColors.error),
-                            );
+                            AppMessage.error(this.context, 'Error: $e');
                           }
                         },
                   child: const Text('Remove',
@@ -881,6 +868,16 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                     ? null
                     : () async {
                         if (!formKey.currentState!.validate()) return;
+                        if (existing != null) {
+                          if (!await AppMessage.confirm(this.context,
+                              title: 'Save changes?',
+                              message:
+                                  'Change the grade for ${student.name}?',
+                              confirmLabel: 'Save')) {
+                            return;
+                          }
+                          if (!mounted) return;
+                        }
                         setDialog(() => saving = true);
                         try {
                           final r = await sl<ApiClient>().assignStudentGrade(
@@ -888,30 +885,20 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                           if (!mounted) return;
                           if (r.statusCode == 200 || r.statusCode == 201) {
                             Navigator.of(dialogContext).pop();
-                            ScaffoldMessenger.of(this.context).showSnackBar(
-                              const SnackBar(
-                                  content: Text(
-                                      'Grade assigned — student notified'),
-                                  backgroundColor: AppColors.success),
-                            );
+                            AppMessage.success(this.context,
+                                'Grade assigned — student notified');
                             _loadUser();
                           } else {
                             setDialog(() => saving = false);
-                            ScaffoldMessenger.of(this.context).showSnackBar(
-                              SnackBar(
-                                  content: Text(r.data?['message'] ??
-                                      'Failed to assign grade'),
-                                  backgroundColor: AppColors.error),
-                            );
+                            AppMessage.error(
+                                this.context,
+                                r.data?['message'] ??
+                                    'Failed to assign grade');
                           }
                         } catch (e) {
                           if (!mounted) return;
                           setDialog(() => saving = false);
-                          ScaffoldMessenger.of(this.context).showSnackBar(
-                            SnackBar(
-                                content: Text('Error: $e'),
-                                backgroundColor: AppColors.error),
-                          );
+                          AppMessage.error(this.context, 'Error: $e');
                         }
                       },
                 child: saving

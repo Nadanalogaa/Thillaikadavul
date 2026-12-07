@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { FeedbackHost } from './components/common/feedback';
 import { Routes, Route, useNavigate, Navigate, NavLink, useParams, Outlet, useLocation } from 'react-router-dom';
 import { ThemeProvider } from './contexts/ThemeContext';
 import Header from './components/Header';
@@ -277,6 +278,7 @@ function App() {
 
   return (
     <ThemeProvider>
+      <FeedbackHost />
       <div className="flex flex-col min-h-screen bg-brand-light/20 dark:bg-gray-900">
         {!isAdminRoute && <MobileAppBanner />}
         {!isAdminRoute && (

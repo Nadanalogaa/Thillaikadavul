@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import { useTheme } from '../../contexts/ThemeContext';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 interface Dup { id: number; user_id: string; name: string; phone: string | null; dob: string | null; status: string }
 interface Signup {
@@ -36,15 +37,20 @@ const SignupsPage: React.FC = () => {
         const q = what === 'approve'
             ? `Approve ${s.name}? They become an active student and the family is told they can sign in.`
             : `Reject ${s.name}'s sign-up? It is removed. Use this for duplicates or wrong entries.`;
-        if (!window.confirm(q)) return;
+        if (!(await confirmDialog({
+            title: what === 'approve' ? 'Approve sign-up?' : 'Reject sign-up?',
+            message: q,
+            confirmText: what === 'approve' ? 'Approve' : 'Reject',
+            danger: what === 'reject',
+        }))) return;
         setBusy(s.id); setNotice(null); setError(null);
         try {
             const r = await fetch(`/api/users/${s.id}/${what}`, { method: 'POST', credentials: 'include' });
             const d = await r.json().catch(() => ({}));
             if (!r.ok) throw new Error(d.message || 'Could not do that.');
-            setNotice(what === 'approve' ? `${s.name}: approved. They can sign in now — set their grade and batch next.` : `${s.name}: rejected and removed.`);
+            toast.success(what === 'approve' ? `${s.name}: approved. They can sign in now — set their grade and batch next.` : `${s.name}: rejected and removed.`);
             await load();
-        } catch (e) { setError(e instanceof Error ? e.message : 'Could not do that.'); }
+        } catch (e) { toastError(e, 'Could not do that.'); }
         finally { setBusy(null); }
     };
 

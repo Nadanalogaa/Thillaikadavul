@@ -7,6 +7,7 @@ import '../../../core/utils/date_display.dart';
 import '../../../data/models/makeup_model.dart' show makeupDayLabel;
 import '../../../data/models/student_makeup_model.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 import 'makeups_screen.dart';
 
 /// Teacher marks one class: everyone starts present, tap the few who are not.
@@ -103,7 +104,6 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     try {
       final r = await sl<ApiClient>().markAttendance(
@@ -115,23 +115,23 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
       final code = r.statusCode ?? 0;
       if (code >= 200 && code < 300) {
         final notified = (r.data is Map ? r.data['notified'] : 0) ?? 0;
-        messenger.showSnackBar(SnackBar(
-          content: Text(notified == 0
-              ? 'Attendance saved.'
-              : 'Attendance saved. $notified parent${notified == 1 ? '' : 's'} notified.'),
-        ));
+        if (mounted) {
+          AppMessage.success(
+              context,
+              notified == 0
+                  ? 'Attendance saved successfully.'
+                  : 'Attendance saved successfully. $notified parent${notified == 1 ? '' : 's'} notified.');
+        }
         navigator.pop(true);
         return;
       }
-      messenger.showSnackBar(SnackBar(
-        content: Text(_message(r.data, 'Could not save attendance.')),
-        backgroundColor: AppColors.error,
-      ));
+      if (mounted) {
+        AppMessage.error(context, _message(r.data, 'Could not save attendance.'));
+      }
     } catch (_) {
-      messenger.showSnackBar(const SnackBar(
-        content: Text('Connection error. Attendance was not saved.'),
-        backgroundColor: AppColors.error,
-      ));
+      if (mounted) {
+        AppMessage.error(context, 'Connection error. Attendance was not saved.');
+      }
     }
     if (mounted) setState(() => _saving = false);
   }

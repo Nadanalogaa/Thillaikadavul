@@ -31,16 +31,27 @@ class _Month {
   final String period;
   final String key; // YYYY-MM
   final int attPresent, attTotal;
-  final double billed, collected, expenses, profit;
+  final double billed, feeCollected, collected, expenses, profit;
   final int newStudents, leftStudents, activeStudents, classesMarked;
   final int? attendance;
+  final Map<String, double> byMethod;
+  final List<(String, double)> receivedFor;
 
   _Month(Map m)
       : period = '${m['period']}',
+        byMethod = {
+          for (final e in ((m['collected_by_method'] as Map?) ?? {}).entries)
+            '${e.key}': _d(e.value)
+        },
+        receivedFor = [
+          for (final x in ((m['received_for'] as List?) ?? []).whereType<Map>())
+            ('${x['label']}', _d(x['amount']))
+        ],
         key = '${m['key']}',
         attPresent = _i(m['attendance_present']),
         attTotal = _i(m['attendance_total']),
         billed = _d(m['billed']),
+        feeCollected = _d(m['fee_collected']),
         collected = _d(m['collected']),
         expenses = _d(m['expenses']),
         profit = _d(m['profit']),
@@ -63,11 +74,16 @@ class _Period {
 
 /// The figures for a period (same names as a month's, so the cards read both).
 class _Stats {
-  final double billed, collected, expenses, profit;
+  final double billed, feeCollected, collected, expenses, profit;
   final int newStudents, leftStudents, activeStudents, classesMarked;
   final int? attendance;
+  final Map<String, double> byMethod;
+  final List<(String, double)> receivedFor;
   _Stats(List<_Month> rows)
-      : billed = rows.fold(0.0, (t, m) => t + m.billed),
+      : byMethod = _methods(rows),
+        receivedFor = rows.length == 1 ? rows.first.receivedFor : const [],
+        billed = rows.fold(0.0, (t, m) => t + m.billed),
+        feeCollected = rows.fold(0.0, (t, m) => t + m.feeCollected),
         collected = rows.fold(0.0, (t, m) => t + m.collected),
         expenses = rows.fold(0.0, (t, m) => t + m.expenses),
         profit = rows.fold(0.0, (t, m) => t + m.profit),
@@ -76,6 +92,14 @@ class _Stats {
         activeStudents = rows.isEmpty ? 0 : rows.last.activeStudents,
         classesMarked = rows.fold(0, (t, m) => t + m.classesMarked),
         attendance = _att(rows);
+
+  static Map<String, double> _methods(List<_Month> rows) {
+    final out = <String, double>{};
+    for (final m in rows) {
+      m.byMethod.forEach((k, v) => out[k] = (out[k] ?? 0) + v);
+    }
+    return out;
+  }
 
   static int? _att(List<_Month> rows) {
     final total = rows.fold(0, (t, m) => t + m.attTotal);
@@ -781,18 +805,43 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
     );
   }
 
+  /// "Cash ₹30.2k · UPI ₹1.3L" — the same split as Fee Management.
+  String? _methodLine(Map<String, double> bm) {
+    if (!_show) return null;
+    const names = {
+      'cash': 'Cash',
+      'upi': 'UPI',
+      'online': 'Online',
+      'other': 'Other'
+    };
+    final parts = [
+      for (final k in names.keys)
+        if ((bm[k] ?? 0) > 0) '${names[k]} ${_inr(bm[k]!)}'
+    ];
+    return parts.isEmpty ? null : parts.join(' · ');
+  }
+
+  /// "Dec fees ₹1.6L · Nov fees ₹2.0L" — what the money in was for.
+  String? _receivedLine(List<(String, double)> rf) {
+    if (!_show || rf.isEmpty) return null;
+    return rf
+        .map((x) =>
+            '${RegExp(r' \d{4} fees$').hasMatch(x.$1) ? '${x.$1.substring(0, 3)} fees' : x.$1} ${_inr(x.$2)}')
+        .join(' · ');
+  }
+
   Widget _body(_Period p, _Period? cp) {
     final m = _statsFor(p);
     final c = cp == null ? null : _statsFor(cp);
-    Widget hint(String t) => Text(t,
-        maxLines: 1,
+    Widget hint(String t, [int lines = 1]) => Text(t,
+        maxLines: lines,
         overflow: TextOverflow.ellipsis,
         style: const TextStyle(fontSize: 11, color: AppColors.textSecondary));
     // When comparing: a change badge and the other period's own figure
     // (e.g. "Nov ₹2.7L"); otherwise a short note.
     Widget ch(num Function(_Stats) f, String note,
-        {bool upIsBad = false, bool asCount = false}) {
-      if (c == null) return hint(note);
+        {bool upIsBad = false, bool asCount = false, int lines = 1}) {
+      if (c == null) return hint(note, lines);
       final v = f(c);
       final then = asCount
           ? '${v.round()}'
@@ -808,18 +857,48 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
 
     final inP = _yearMode ? 'in ${p.label}' : 'this month';
     final kpis = [
-      _kpi(Icons.currency_rupee, AppColors.success, 'Money received',
-          _money(m.collected), ch((s) => s.collected, 'payments $inP')),
-      _kpi(Icons.receipt_long_outlined, AppColors.primary, 'Fees billed',
-          _money(m.billed), ch((s) => s.billed, 'monthly bills $inP')),
+      // Billed / Collected are the same figures as Fee Management; Received
+      // is all money in (any month's bills), the figure profit is based on.
+      _kpi(
+          Icons.receipt_long_outlined,
+          AppColors.primary,
+          'Billed',
+          _money(m.billed),
+          ch(
+              (s) => s.billed,
+              _show
+                  ? 'Outstanding ${_inr(math.max(0, m.billed - m.feeCollected))}'
+                  : 'bills for ${p.label}')),
+      _kpi(
+          Icons.currency_rupee,
+          AppColors.success,
+          'Collected',
+          _money(m.feeCollected),
+          ch(
+              (s) => s.feeCollected,
+              _methodLine(m.byMethod) ??
+                  (m.billed > 0
+                      ? '${(m.feeCollected * 100 / m.billed).round()}% of billed'
+                      : 'of ${p.label} bills'),
+              lines: 2)),
       _kpi(
           Icons.account_balance_wallet_outlined,
-          AppColors.warning,
-          'Expenses',
-          _money(m.expenses),
-          ch((s) => s.expenses, 'spent $inP', upIsBad: true)),
-      _kpi(Icons.trending_up, const Color(0xFF0284C7), 'Profit',
-          _money(m.profit), ch((s) => s.profit, 'received − expenses')),
+          const Color(0xFF0284C7),
+          'Received',
+          _money(m.collected),
+          ch((s) => s.collected,
+              _receivedLine(m.receivedFor) ?? 'all payments $inP',
+              lines: 2)),
+      _kpi(
+          Icons.trending_up,
+          const Color(0xFF7C3AED),
+          'Profit',
+          _money(m.profit),
+          ch(
+              (s) => s.profit,
+              _show
+                  ? 'Received − expenses ${_inr(m.expenses)}'
+                  : 'Received − expenses')),
       _kpi(
           Icons.people_outline,
           const Color(0xFF7C3AED),
@@ -925,11 +1004,11 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Received',
+                          const Text('Collected',
                               style: TextStyle(
                                   fontSize: 10,
                                   color: AppColors.textSecondary)),
-                          _money(x.collected, size: 13, short: true),
+                          _money(x.feeCollected, size: 13, short: true),
                         ])),
                 Expanded(
                     flex: 3,
@@ -966,7 +1045,7 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         ]),
       ),
       _card(
-        title: 'Still to collect',
+        title: 'Outstanding, all months',
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _money(_d(_dues['outstanding']), size: 26),
           const SizedBox(height: 2),

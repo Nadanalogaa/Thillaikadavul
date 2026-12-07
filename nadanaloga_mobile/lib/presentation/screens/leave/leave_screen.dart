@@ -5,6 +5,7 @@ import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../data/models/leave_request_model.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 import '../admin/insights/dashboard_widgets.dart';
 import '../home/dashboard_parts.dart';
 import '../home/home_widgets.dart';
@@ -97,10 +98,7 @@ class _LeaveScreenState extends State<LeaveScreen> {
       : fallback;
 
   void _snack(String text, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(text),
-      backgroundColor: error ? AppColors.error : null,
-    ));
+    error ? AppMessage.error(context, text) : AppMessage.success(context, text);
   }
 
   /// Runs one action on a request; on success reloads and shows [done],
@@ -165,7 +163,8 @@ class _LeaveScreenState extends State<LeaveScreen> {
 
   Future<void> _request() async {
     if (_mode == LeaveMode.family && _students.isEmpty) {
-      _snack('No student found in your family to ask leave for.', error: true);
+      AppMessage.warning(
+          context, 'No student found in your family to ask leave for.');
       return;
     }
     final sent = await showLeaveRequestSheet(

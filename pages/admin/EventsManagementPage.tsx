@@ -9,6 +9,7 @@ import ModalHeader from '../../components/ModalHeader';
 import SendContentNotificationModal from '../../components/admin/SendContentNotificationModal';
 import { displayEmail } from '../../utils/displayEmail';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 const EventForm: React.FC<{ event?: Partial<Event>, onSave: (event: Partial<Event>) => Promise<void>, isLoading: boolean }> = ({ event, onSave, isLoading }) => {
     const [formData, setFormData] = useState<Partial<Event>>({});
@@ -68,6 +69,7 @@ const EventForm: React.FC<{ event?: Partial<Event>, onSave: (event: Partial<Even
                     });
                 } catch (error) {
                     console.error('Error processing image:', error);
+                    toast.warning(`Could not read the image ${file.name}; it was skipped.`);
                 }
             }
         }
@@ -195,35 +197,38 @@ const EventsManagementPage: React.FC = () => {
     }, [fetchData]);
 
     const handleSave = async (event: Partial<Event>) => {
+        if (event.id && !(await confirmDialog({ title: 'Save changes?', message: `Save changes to "${event.title || 'this event'}"? Participants will be notified of the update.`, confirmText: 'Save changes', danger: false }))) return;
         setIsFormLoading(true);
         try {
             let successMessage = '';
             if (event.id) {
                 await updateEvent(event.id, event);
-                successMessage = `✅ Event "${event.title || 'Unnamed Event'}" updated successfully! 📧 Email notifications and in-app notifications sent to all participants.`;
+                successMessage = `Event "${event.title || 'Unnamed Event'}" saved successfully. Email and in-app notifications sent to all participants.`;
             } else {
                 await addEvent(event as Omit<Event, 'id'>);
-                successMessage = `✅ Event "${event.title || 'New Event'}" created successfully! 📧 Email notifications and in-app notifications sent to all target audience members.`;
+                successMessage = `Event "${event.title || 'New Event'}" created successfully. Email and in-app notifications sent to the target audience.`;
             }
             setEditingEvent(null);
             await fetchData();
 
             // Show success message
-            alert(successMessage);
+            toast.success(successMessage);
         } catch (err) {
-            alert(err instanceof Error ? err.message : 'Failed to save event.');
+            toastError(err, 'Failed to save event.');
         } finally {
             setIsFormLoading(false);
         }
     };
     
     const handleDelete = async (id: string) => {
-        if (window.confirm('Are you sure you want to delete this event?')) {
+        const title = events.find(ev => ev.id === id)?.title;
+        if (await confirmDialog({ title: 'Delete event?', message: `${title ? `"${title}"` : 'This event'} will be deleted. This cannot be undone.`, confirmText: 'Delete event', danger: true })) {
             try {
                 await deleteEvent(id);
+                toast.success('Event deleted');
                 await fetchData();
             } catch (err) {
-                 alert(err instanceof Error ? err.message : 'Failed to delete event.');
+                 toastError(err, 'Failed to delete event.');
             }
         }
     };

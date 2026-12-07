@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../config/theme/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../data/models/user_model.dart';
 import '../../../../di/injection_container.dart';
 import '../../../bloc/notification/notification_bloc.dart';
 import '../../../bloc/notification/notification_bloc_event.dart';
 import '../../../bloc/notification/notification_bloc_state.dart';
+import '../../../widgets/app_message.dart';
 
 class SendNotificationScreen extends StatefulWidget {
   const SendNotificationScreen({super.key});
@@ -82,17 +82,25 @@ class _SendNotificationScreenState extends State<SendNotificationScreen> {
       if (users.isEmpty) {
         if (mounted) {
           setState(() => _isSending = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('No users found for the selected recipient type.'),
-              backgroundColor: AppColors.error,
-            ),
-          );
+          AppMessage.warning(
+              context, 'No users found for the selected recipient type.');
         }
         return;
       }
 
       final userIds = users.map((u) => u.id).toList();
+
+      if (!mounted) return;
+      final send = await AppMessage.confirm(context,
+          title: 'Send notification?',
+          message:
+              'Send "${_titleController.text.trim()}" to ${userIds.length} '
+              '${userIds.length == 1 ? 'person' : 'people'}?',
+          confirmLabel: 'Send');
+      if (!send) {
+        if (mounted) setState(() => _isSending = false);
+        return;
+      }
 
       if (mounted) {
         context.read<NotificationBloc>().add(
@@ -107,12 +115,7 @@ class _SendNotificationScreenState extends State<SendNotificationScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isSending = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Failed to fetch users. Please try again.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        AppMessage.error(context, 'Failed to fetch users. Please try again.');
       }
     }
   }
@@ -123,21 +126,11 @@ class _SendNotificationScreenState extends State<SendNotificationScreen> {
       listener: (context, state) {
         if (state is NotificationBlocOperationSuccess) {
           setState(() => _isSending = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(state.message),
-              backgroundColor: AppColors.success,
-            ),
-          );
+          AppMessage.success(context, state.message);
           context.pop();
         } else if (state is NotificationBlocError) {
           setState(() => _isSending = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(state.message),
-              backgroundColor: AppColors.error,
-            ),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

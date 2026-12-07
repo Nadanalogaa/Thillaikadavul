@@ -11,7 +11,8 @@ import { EyeToggle, HiddenAmount } from './HiddenAmount';
 // tap away under "Switch to full admin".
 
 export interface OwnerMonth {
-    period: string; key: string; billed: number; collected: number; expenses: number; profit: number;
+    period: string; key: string; billed: number; fee_collected?: number; collected: number;
+    collected_by_method?: Record<string, number>; received_for?: { label: string; amount: number }[]; expenses: number; profit: number;
     new_students: number; left_students: number; active_students: number; attendance_pct: number | null; classes_marked: number;
     attendance_present?: number; attendance_total?: number;
 }
@@ -22,7 +23,7 @@ interface OwnerTeacher {
 
 /** One month, or a whole year added up. */
 interface Period { id: string; label: string; short: string; keys: string[] }
-interface Stats { collected: number; billed: number; expenses: number; profit: number; new_students: number; left_students: number; active_students: number; attendance_pct: number | null; classes_marked: number }
+interface Stats { fee_collected: number; by_method: Record<string, number>; received_for: { label: string; amount: number }[]; collected: number; billed: number; expenses: number; profit: number; new_students: number; left_students: number; active_students: number; attendance_pct: number | null; classes_marked: number }
 
 const statsFor = (months: OwnerMonth[], keys: string[]): Stats => {
     const rows = months.filter(m => keys.includes(m.key));
@@ -30,6 +31,9 @@ const statsFor = (months: OwnerMonth[], keys: string[]): Stats => {
     const present = sum(m => m.attendance_present ?? 0); const total = sum(m => m.attendance_total ?? 0);
     const last = rows[rows.length - 1];
     return {
+        fee_collected: sum(m => m.fee_collected ?? 0),
+        by_method: rows.reduce((o, m) => { for (const [k, v] of Object.entries(m.collected_by_method || {})) o[k] = (o[k] || 0) + Number(v || 0); return o; }, {} as Record<string, number>),
+        received_for: rows.length === 1 ? (rows[0].received_for || []) : [],
         collected: sum(m => m.collected), billed: sum(m => m.billed), expenses: sum(m => m.expenses), profit: sum(m => m.profit),
         new_students: sum(m => m.new_students), left_students: sum(m => m.left_students), active_students: last?.active_students ?? 0,
         attendance_pct: total ? Math.round((present / total) * 100) : rows.length === 1 ? rows[0].attendance_pct : null,
@@ -140,6 +144,19 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
     const vs = cmpP ? `vs ${cmpP.short}` : undefined;
     // When comparing, each card also shows the other period's own figure.
     const was = (v: React.ReactNode) => (cmpP ? <span className="inline-flex items-center gap-1">{cmpP.short}: {v}</span> : undefined);
+    // "Cash ₹30,200 · UPI ₹1,33,900" — the same split as Fee Management.
+    const methodLine = (bm: Record<string, number>) => {
+        const names: Record<string, string> = { cash: 'Cash', upi: 'UPI', online: 'Online', other: 'Other' };
+        const parts = ['cash', 'upi', 'online', 'other'].filter(k => bm[k]).map(k => <span key={k} className="inline-flex items-center gap-1">{names[k]} {money(bm[k])}</span>);
+        return parts.length ? <span className="inline-flex flex-wrap items-center gap-x-1">{parts.flatMap((p, n) => (n ? [<span key={`d${n}`}>·</span>, p] : [p]))}</span> : null;
+    };
+    // "December fees ₹1.6L · November fees ₹2.0L" — what the money in was for.
+    const receivedLine = (rf: { label: string; amount: number }[]) => rf.length
+        ? <span className="inline-flex flex-wrap items-center gap-x-1" title={rf.map(x => `${x.label}: ${inr(x.amount)}`).join('\n')}>{rf.flatMap((x, n) => {
+            const el = <span key={x.label} className="inline-flex items-center gap-1">{/ \d{4} fees$/.test(x.label) ? `${x.label.slice(0, 3)} fees` : x.label} {money(x.amount)}</span>;
+            return n ? [<span key={`d${n}`}>·</span>, el] : [el];
+        })}</span>
+        : null;
     const ch = (now: number, then: number | undefined, o: { upIsBad?: boolean; asCount?: boolean } = {}) =>
         compareOn && then !== undefined ? <Change now={now} then={then} {...o} /> : null;
 
@@ -210,10 +227,10 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                             {cmpP && <> · compared with <b className="text-gray-700 dark:text-gray-200">{cmpP.label}</b></>}
                         </p>
                         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                            <Kpi icon={IndianRupee} label="Money received" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={money(m.collected)} change={ch(m.collected, c?.collected)} sub={was(c && money(c.collected)) || selP.label} />
-                            <Kpi icon={Receipt} label="Fees billed" tint="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300" value={money(m.billed)} change={ch(m.billed, c?.billed)} sub={was(c && money(c.billed)) || (m.billed ? `${Math.round((m.collected / m.billed) * 100)}% received` : selP.label)} />
-                            <Kpi icon={Wallet} label="Expenses" tint="bg-amber-50 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300" value={money(m.expenses)} change={ch(m.expenses, c?.expenses, { upIsBad: true })} sub={was(c && money(c.expenses)) || selP.label} />
-                            <Kpi icon={TrendingUp} label="Profit" tint="bg-sky-50 text-sky-600 dark:bg-sky-900/40 dark:text-sky-300" value={money(m.profit)} change={ch(m.profit, c?.profit)} sub={was(c && money(c.profit)) || 'received − expenses'} />
+                            <Kpi icon={Receipt} label="Billed" tint="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300" value={money(m.billed)} change={ch(m.billed, c?.billed)} sub={was(c && money(c.billed)) || <span className="inline-flex items-center gap-1">Outstanding {money(Math.max(0, m.billed - m.fee_collected))}</span>} />
+                            <Kpi icon={IndianRupee} label="Collected" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={money(m.fee_collected)} change={ch(m.fee_collected, c?.fee_collected)} sub={was(c && money(c.fee_collected)) || (methodLine(m.by_method) ?? (m.billed ? `${Math.round((m.fee_collected / m.billed) * 100)}% of billed` : 'of this period\'s bills'))} />
+                            <Kpi icon={Wallet} label="Received" tint="bg-sky-50 text-sky-600 dark:bg-sky-900/40 dark:text-sky-300" value={money(m.collected)} change={ch(m.collected, c?.collected)} sub={was(c && money(c.collected)) || (receivedLine(m.received_for) ?? (mode === 'year' ? `all payments in ${selP.label}` : 'all payments this month'))} />
+                            <Kpi icon={TrendingUp} label="Profit" tint="bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300" value={money(m.profit)} change={ch(m.profit, c?.profit)} sub={was(c && money(c.profit)) || <span className="inline-flex items-center gap-1">Received − expenses {money(m.expenses)}</span>} />
                             <Kpi icon={Users} label="Active students" tint="bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300" value={m.active_students} change={ch(m.active_students, c?.active_students, { asCount: true })} sub={was(c?.active_students) || (mode === 'year' ? 'at the end of the year' : 'this month')} />
                             <Kpi icon={UserPlus} label="New students" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={m.new_students} change={ch(m.new_students, c?.new_students, { asCount: true })} sub={was(c?.new_students) || 'joined'} />
                             <Kpi icon={UserMinus} label="Students left" tint="bg-red-50 text-red-600 dark:bg-red-900/40 dark:text-red-300" value={m.left_students} change={ch(m.left_students, c?.left_students, { upIsBad: true, asCount: true })} sub={was(c?.left_students) || 'removed or inactive'} />
@@ -258,14 +275,15 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                             <div className="-mx-2 overflow-x-auto">
                                 <table className="w-full min-w-[640px] text-sm">
                                     <thead className="text-xs uppercase text-gray-500 dark:text-gray-400">
-                                        <tr>{['Month', 'Received', 'Billed', 'Expenses', 'Profit', 'Active', 'New', 'Left', 'Attendance'].map(h => <th key={h} className="px-2 py-2 text-left font-medium">{h}</th>)}</tr>
+                                        <tr>{['Month', 'Billed', 'Collected', 'Received', 'Expenses', 'Profit', 'Active', 'New', 'Left', 'Attendance'].map(h => <th key={h} className="px-2 py-2 text-left font-medium">{h}</th>)}</tr>
                                     </thead>
                                     <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
                                         {[...months].reverse().slice(0, 6).map(x => (
                                             <tr key={x.key} className={selP.keys.includes(x.key) ? 'bg-indigo-50/60 dark:bg-indigo-900/20' : cmpP?.keys.includes(x.key) ? 'bg-gray-50 dark:bg-gray-700/30' : ''}>
                                                 <td className="whitespace-nowrap px-2 py-2 font-medium text-gray-900 dark:text-white">{x.period}</td>
-                                                <td className="px-2 py-2">{money(x.collected, true)}</td>
                                                 <td className="px-2 py-2">{money(x.billed, true)}</td>
+                                                <td className="px-2 py-2">{money(x.fee_collected ?? 0, true)}</td>
+                                                <td className="px-2 py-2">{money(x.collected, true)}</td>
                                                 <td className="px-2 py-2">{money(x.expenses, true)}</td>
                                                 <td className={`px-2 py-2 font-semibold ${show ? (x.profit < 0 ? 'text-red-600' : 'text-emerald-700 dark:text-emerald-300') : ''}`}>{money(x.profit, true)}</td>
                                                 <td className="px-2 py-2">{x.active_students}</td>
@@ -309,7 +327,7 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
 
                             <div className="space-y-5">
                                 {/* Dues */}
-                                <Card title="Still to collect">
+                                <Card title="Outstanding, all months">
                                     <p className="text-3xl font-bold text-gray-900 dark:text-white">{money(data.dues.outstanding)}</p>
                                     <p className="mt-1 text-sm text-gray-500">from {data.dues.students} students</p>
                                     <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">Overdue: {money(data.dues.overdue)}</p>

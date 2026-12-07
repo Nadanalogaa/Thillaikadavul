@@ -7,6 +7,7 @@ import '../../data/models/batch_model.dart';
 import '../../data/models/course_model.dart';
 import '../../data/models/user_model.dart';
 import '../../di/injection_container.dart';
+import 'app_message.dart';
 
 class RecipientSelectionResult {
   final List<int> recipientIds;
@@ -170,9 +171,7 @@ class _RecipientSelectionSheetState extends State<RecipientSelectionSheet>
   void _onSend() {
     final ids = _finalRecipientIds;
     if (ids.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please select at least one recipient')),
-      );
+      AppMessage.warning(context, 'Please select at least one recipient');
       return;
     }
     Navigator.pop(

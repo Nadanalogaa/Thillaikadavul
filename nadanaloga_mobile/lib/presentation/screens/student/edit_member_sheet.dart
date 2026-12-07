@@ -5,6 +5,7 @@ import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../data/models/user_model.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 
 /// A parent edits a student's details: name, date of birth, gender, school,
 /// standard, parent / guardian name, address and the family email. The phone
@@ -109,6 +110,11 @@ class _EditMemberSheetState extends State<_EditMemberSheet> {
       setState(() => _error = 'Please enter the name.');
       return;
     }
+    final ok = await AppMessage.confirm(context,
+        title: 'Save changes?',
+        message: 'Save the changes to $name\'s details?',
+        confirmLabel: 'Save');
+    if (!ok || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -127,6 +133,7 @@ class _EditMemberSheetState extends State<_EditMemberSheet> {
     if (!mounted) return;
     final code = r.statusCode ?? 0;
     if (code >= 200 && code < 300) {
+      AppMessage.success(context, 'Saved successfully');
       Navigator.of(context).pop(true);
       return;
     }

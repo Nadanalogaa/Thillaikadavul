@@ -15,6 +15,7 @@ import '../../../bloc/user_management/user_management_state.dart';
 import '../../../bloc/fee/fee_bloc.dart';
 import '../../../bloc/fee/fee_event.dart';
 import '../../../bloc/fee/fee_state.dart';
+import '../../../widgets/app_message.dart';
 
 class StudentDetailDrilldownScreen extends StatefulWidget {
   final int studentId;
@@ -821,18 +822,11 @@ class _QuickPaymentSheetState extends State<_QuickPaymentSheet> {
       listener: (context, state) {
         if (state is FeeOperationSuccess) {
           widget.onPaymentRecorded();
+          AppMessage.success(context, 'Payment recorded successfully');
           Navigator.pop(context);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Payment recorded successfully'),
-              backgroundColor: AppColors.success,
-            ),
-          );
         } else if (state is FeeError) {
           setState(() => _isLoading = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(state.message), backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Container(

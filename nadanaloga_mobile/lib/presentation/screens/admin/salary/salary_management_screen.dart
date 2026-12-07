@@ -7,6 +7,7 @@ import '../../../../config/theme/app_text_styles.dart';
 import '../../../bloc/salary/salary_bloc.dart';
 import '../../../bloc/salary/salary_event.dart';
 import '../../../bloc/salary/salary_state.dart';
+import '../../../widgets/app_message.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/empty_state_widget.dart';
 
@@ -63,14 +64,9 @@ class _SalaryManagementScreenState extends State<SalaryManagementScreen>
       body: BlocConsumer<SalaryBloc, SalaryState>(
         listener: (context, state) {
           if (state is SalaryOperationSuccess) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text(state.message)));
+            AppMessage.success(context, state.message);
           } else if (state is SalaryError) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                  content: Text(state.message),
-                  backgroundColor: AppColors.error),
-            );
+            AppMessage.error(context, state.message);
           }
         },
         builder: (context, state) {

@@ -8,6 +8,7 @@ import '../../../../data/models/grade_model.dart';
 import '../../../../di/injection_container.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../../core/utils/admin_role.dart';
+import '../../../widgets/app_message.dart';
 
 /// Admin screen to manage Grades (grade-based fees). A grade belongs to a
 /// course and carries the monthly fee that drives student invoices.
@@ -175,12 +176,16 @@ class _GradeManagementScreenState extends State<GradeManagementScreen> {
     if (ok != true) return;
     try {
       final r = await _api.deleteGrade(g.id);
+      if (!mounted) return;
       if (r.statusCode == 200) {
+        AppMessage.success(context, 'Grade "${g.name}" deleted');
         _load();
-      } else if (mounted) {
+      } else {
         showErrorSnack(context, serverMessage(r, 'Could not delete the grade.'));
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) AppMessage.error(context, 'Could not delete the grade.');
+    }
   }
 
   void _showForm({GradeModel? grade}) {
@@ -251,6 +256,16 @@ class _GradeManagementScreenState extends State<GradeManagementScreen> {
                   ? null
                   : () async {
                       if (!formKey.currentState!.validate()) return;
+                      if (grade != null) {
+                        final name = nameController.text.trim();
+                        if (!await AppMessage.confirm(this.context,
+                            title: 'Save changes?',
+                            message: 'Save changes to "$name"?',
+                            confirmLabel: 'Save')) {
+                          return;
+                        }
+                        if (!mounted) return;
+                      }
                       setDialog(() => saving = true);
                       final data = {
                         'course_id': courseId,
@@ -264,25 +279,22 @@ class _GradeManagementScreenState extends State<GradeManagementScreen> {
                             : await _api.updateGrade(grade.id, data);
                         if (!mounted) return;
                         if (r.statusCode == 200 || r.statusCode == 201) {
+                          AppMessage.success(
+                              this.context,
+                              grade == null
+                                  ? 'Grade added successfully'
+                                  : 'Grade saved successfully');
                           Navigator.of(dialogContext).pop();
                           _load();
                         } else {
                           setDialog(() => saving = false);
-                          ScaffoldMessenger.of(this.context).showSnackBar(
-                            SnackBar(
-                                content: Text(r.data?['message'] ??
-                                    'Failed to save grade'),
-                                backgroundColor: AppColors.error),
-                          );
+                          AppMessage.error(this.context,
+                              r.data?['message'] ?? 'Failed to save grade');
                         }
                       } catch (e) {
                         if (!mounted) return;
                         setDialog(() => saving = false);
-                        ScaffoldMessenger.of(this.context).showSnackBar(
-                          SnackBar(
-                              content: Text('Error: $e'),
-                              backgroundColor: AppColors.error),
-                        );
+                        AppMessage.error(this.context, 'Error: $e');
                       }
                     },
               child: saving

@@ -9,6 +9,7 @@ import {
   createDualTimezoneDisplay,
   IST_TIMEZONE
 } from '../../utils/timezone';
+import { toast } from '../common/feedback';
 
 interface PreferredTimingSelectorProps {
     selectedCourses: string[];
@@ -148,7 +149,7 @@ const PreferredTimingSelector: React.FC<PreferredTimingSelectorProps> = ({
         );
         
         if (hasOverlap) {
-            alert('This time slot conflicts with another course. Please select a different time.');
+            toast.warning('This time slot conflicts with another course. Please select a different time.');
             return;
         }
         
@@ -159,14 +160,14 @@ const PreferredTimingSelector: React.FC<PreferredTimingSelectorProps> = ({
         
         // Rule 1: Check if course already has 2 slots
         if (currentCourseSlots.length >= 2) {
-            alert(`${currentSelectedCourse} already has 2 time slots selected (maximum allowed). Please remove one to add another.`);
+            toast.warning(`${currentSelectedCourse} already has 2 time slots selected (maximum allowed). Please remove one to add another.`);
             return;
         }
         
         // Rule 2: Check if same day already has a slot for this course
         const sameDaySlot = currentCourseSlots.find(slot => slot.day === fullDay);
         if (sameDaySlot) {
-            alert(`${currentSelectedCourse} already has a class on ${fullDay} at ${sameDaySlot.timeSlot}. Only one class per day per course is allowed.`);
+            toast.warning(`${currentSelectedCourse} already has a class on ${fullDay} at ${sameDaySlot.timeSlot}. Only one class per day per course is allowed.`);
             return;
         }
         

@@ -8,6 +8,7 @@ import Modal from '../../components/Modal';
 import ModalHeader from '../../components/ModalHeader';
 import SendContentNotificationModal from '../../components/admin/SendContentNotificationModal';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 // Fields match the grade_exams table: exam_name, course, exam_date,
 // exam_time, location, syllabus. A course limits the exam to families with a
@@ -115,6 +116,12 @@ const GradeExamsManagementPage: React.FC = () => {
     }, [fetchData]);
 
     const handleSave = async (exam: Partial<GradeExam>) => {
+        if (exam.id && !(await confirmDialog({
+            title: 'Save changes?',
+            message: `Save changes to ${exam.title ? `"${exam.title}"` : 'this exam'}?`,
+            confirmText: 'Save changes',
+            danger: false,
+        }))) return;
         setIsFormLoading(true);
         try {
             if (exam.id) {
@@ -123,22 +130,29 @@ const GradeExamsManagementPage: React.FC = () => {
                 await addGradeExam(exam as Omit<GradeExam, 'id'>);
             }
             setEditingExam(null);
+            toast.success(exam.id ? 'Exam saved successfully' : 'Exam added successfully');
             await fetchData();
         } catch (err) {
-            alert(err instanceof Error ? err.message : 'Failed to save exam.');
+            toastError(err, 'Failed to save exam.');
         } finally {
             setIsFormLoading(false);
         }
     };
     
     const handleDelete = async (id: string) => {
-        if (window.confirm('Are you sure you want to delete this exam information?')) {
-            try {
-                await deleteGradeExam(id);
-                await fetchData();
-            } catch (err) {
-                 alert(err instanceof Error ? err.message : 'Failed to delete exam.');
-            }
+        const exam = exams.find(e => e.id === id);
+        if (!(await confirmDialog({
+            title: 'Delete exam?',
+            message: `${exam?.title ? `"${exam.title}"` : 'This exam information'} will be deleted. This cannot be undone.`,
+            confirmText: 'Delete',
+            danger: true,
+        }))) return;
+        try {
+            await deleteGradeExam(id);
+            toast.success('Exam deleted');
+            await fetchData();
+        } catch (err) {
+            toastError(err, 'Failed to delete exam.');
         }
     };
 

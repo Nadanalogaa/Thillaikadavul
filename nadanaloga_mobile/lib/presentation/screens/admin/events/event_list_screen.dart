@@ -13,6 +13,7 @@ import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/recipient_selection_sheet.dart';
 import '../../../../core/utils/admin_role.dart';
+import '../../../widgets/app_message.dart';
 
 class EventListScreen extends StatelessWidget {
   const EventListScreen({super.key});
@@ -24,14 +25,9 @@ class EventListScreen extends StatelessWidget {
       body: BlocConsumer<EventBloc, EventState>(
         listener: (context, state) {
           if (state is EventOperationSuccess) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text(state.message)));
+            AppMessage.success(context, state.message);
           } else if (state is EventError) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                  content: Text(state.message),
-                  backgroundColor: AppColors.error),
-            );
+            AppMessage.error(context, state.message);
           }
         },
         builder: (context, state) {
@@ -146,19 +142,11 @@ class EventListScreen extends StatelessWidget {
                                   sendEmail: result.sendEmail,
                                 );
                                 if (context.mounted) {
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(const SnackBar(
-                                          content: Text(
-                                              'Shared successfully')));
+                                  AppMessage.success(context, 'Shared successfully');
                                 }
                               } catch (e) {
                                 if (context.mounted) {
-                                  ScaffoldMessenger.of(context)
-                                      .showSnackBar(SnackBar(
-                                    content:
-                                        Text('Failed to share: $e'),
-                                    backgroundColor: AppColors.error,
-                                  ));
+                                  AppMessage.error(context, 'Failed to share: $e');
                                 }
                               }
                             }

@@ -8,6 +8,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import Modal from '../../components/Modal';
 import ModalHeader from '../../components/ModalHeader';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 const LocationForm: React.FC<{ location?: Partial<Location>, onSave: (location: Partial<Location>) => void, isLoading: boolean }> = ({ location, onSave, isLoading }) => {
     const [formData, setFormData] = useState<Partial<Location>>({});
@@ -96,6 +97,12 @@ const LocationsManagementPage: React.FC = () => {
     }, [fetchData]);
 
     const handleSave = async (location: Partial<Location>) => {
+        if (location.id && !(await confirmDialog({
+            title: 'Save changes?',
+            message: `Save changes to ${location.name ? `"${location.name}"` : 'this location'}?`,
+            confirmText: 'Save changes',
+            danger: false,
+        }))) return;
         setIsFormLoading(true);
         try {
             if (location.id) {
@@ -104,22 +111,29 @@ const LocationsManagementPage: React.FC = () => {
                 await addLocation(location as Omit<Location, 'id'>);
             }
             setEditingLocation(null);
+            toast.success(location.id ? 'Location saved successfully' : 'Location added successfully');
             await fetchData();
         } catch (err) {
-            alert(err instanceof Error ? err.message : 'Failed to save location.');
+            toastError(err, 'Failed to save location.');
         } finally {
             setIsFormLoading(false);
         }
     };
     
     const handleDelete = async (id: string) => {
-        if (window.confirm('Are you sure you want to delete this location? It may be in use by students, teachers, or batches.')) {
-            try {
-                await deleteLocation(id);
-                await fetchData();
-            } catch (err) {
-                 alert(err instanceof Error ? err.message : 'Failed to delete location.');
-            }
+        const loc = locations.find(l => l.id === id);
+        if (!(await confirmDialog({
+            title: 'Delete location?',
+            message: `${loc?.name ? `"${loc.name}"` : 'This location'} will be deleted. It may be in use by students, teachers, or batches.`,
+            confirmText: 'Delete',
+            danger: true,
+        }))) return;
+        try {
+            await deleteLocation(id);
+            toast.success('Location deleted');
+            await fetchData();
+        } catch (err) {
+            toastError(err, 'Failed to delete location.');
         }
     };
 

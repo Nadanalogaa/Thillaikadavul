@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../config/theme/app_colors.dart';
 import '../../../core/network/api_client.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 
 /// Lets a logged-in student/parent change their own password.
 class StudentChangePasswordScreen extends StatefulWidget {
@@ -50,30 +51,18 @@ class _StudentChangePasswordScreenState
       if (!mounted) return;
 
       if (response.statusCode == 200) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Password changed successfully'),
-            backgroundColor: AppColors.success,
-          ),
-        );
+        AppMessage.success(context, 'Password changed successfully');
         Navigator.of(context).pop();
       } else {
         final message = response.data?['message'] as String? ??
             'Failed to change password';
         setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(message), backgroundColor: AppColors.error),
-        );
+        AppMessage.error(context, message);
       }
     } catch (e) {
       if (!mounted) return;
       setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Error: ${e.toString()}'),
-          backgroundColor: AppColors.error,
-        ),
-      );
+      AppMessage.error(context, 'Could not change password. Please try again.');
     }
   }
 

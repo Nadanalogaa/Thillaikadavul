@@ -5,6 +5,7 @@ import '../../../../config/theme/app_colors.dart';
 import '../../../../config/theme/app_text_styles.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../di/injection_container.dart';
+import '../../../widgets/app_message.dart';
 
 /// Admin reports: fee collections, outstanding fees, and student roster —
 /// filterable, viewable in-app, and shareable as CSV.
@@ -81,9 +82,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
       await Share.share(csv, subject: '${_types[_type]} report');
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Share failed: $e'), backgroundColor: AppColors.error),
-        );
+        AppMessage.error(context, 'Share failed: $e');
       }
     }
   }

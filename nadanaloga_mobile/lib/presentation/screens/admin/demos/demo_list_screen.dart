@@ -11,6 +11,7 @@ import '../../../bloc/demo_booking/demo_booking_state.dart';
 import '../../../widgets/empty_state_widget.dart';
 import 'demo_share.dart';
 import 'demo_whatsapp.dart';
+import '../../../widgets/app_message.dart';
 
 class DemoListScreen extends StatefulWidget {
   const DemoListScreen({super.key});
@@ -130,14 +131,9 @@ class _DemoListScreenState extends State<DemoListScreen> {
     return BlocConsumer<DemoBookingBloc, DemoBookingState>(
       listener: (context, state) {
         if (state is DemoBookingOperationSuccess) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(state.message)));
+          AppMessage.success(context, state.message);
         } else if (state is DemoBookingError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         } else if (state is DemoBookingsLoaded) {
           // Drop ticks for bookings that no longer exist.
           final ids = state.demoBookings.map((b) => b.id).toSet();

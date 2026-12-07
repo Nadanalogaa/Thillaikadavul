@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import { useTheme } from '../../contexts/ThemeContext';
+import { toast, confirmDialog } from '../../components/common/feedback';
 
 // School-wide days off. Classes on a holiday are left out of every schedule
 // (the server does that) and families see the list in the app. Adding or
@@ -51,11 +52,17 @@ const HolidaysPage: React.FC = () => {
         e.preventDefault();
         if (!draft) return;
         if (!draft.date || !draft.name.trim()) { setError('Give the date and the name of the holiday.'); return; }
+        if (draft.id && !(await confirmDialog({
+            title: 'Save changes?',
+            message: `Save changes to the holiday "${draft.name.trim()}"?`,
+            confirmText: 'Save changes',
+            danger: false,
+        }))) return;
         setBusy(true); setError(''); setNotice('');
         try {
             const body = JSON.stringify({ date: draft.date, name: draft.name.trim(), note: draft.note.trim(), notify: draft.notify });
             await api(draft.id ? `/api/holidays/${draft.id}` : '/api/holidays', { method: draft.id ? 'PUT' : 'POST', body });
-            setNotice(`${draft.name.trim()} ${draft.id ? 'updated' : 'added'}.${draft.notify ? ' Families are told if it is within the next 60 days.' : ''}`);
+            toast.success(`${draft.id ? 'Saved successfully' : 'Added'}.${draft.notify ? ' Families are told if it is within the next 60 days.' : ''}`, `${draft.name.trim()} ${draft.id ? 'updated' : 'added'}`);
             setDraft(null);
             await load();
         } catch (err) {
@@ -64,9 +71,14 @@ const HolidaysPage: React.FC = () => {
     };
 
     const remove = async (h: Holiday) => {
-        if (!window.confirm(`Delete the holiday "${h.name}" on ${asDate(h.date)?.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}?\n\nClasses on that day go back on the schedule.`)) return;
+        if (!(await confirmDialog({
+            title: 'Delete holiday?',
+            message: `The holiday "${h.name}" on ${asDate(h.date)?.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })} will be deleted. Classes on that day go back on the schedule.`,
+            confirmText: 'Delete',
+            danger: true,
+        }))) return;
         setError(''); setNotice('');
-        try { await api(`/api/holidays/${h.id}`, { method: 'DELETE' }); setNotice(`${h.name} deleted.`); await load(); }
+        try { await api(`/api/holidays/${h.id}`, { method: 'DELETE' }); toast.success(`${h.name} deleted`); await load(); }
         catch (err) { setError(err instanceof Error ? err.message : 'Could not delete the holiday'); }
     };
 

@@ -20,6 +20,7 @@ import type { DemoBooking } from '../../types';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 // Booking dates are shown in academy time (IST) whatever the viewer's device zone.
 const formatBookedDate = (dateString?: string) => {
@@ -119,6 +120,14 @@ const DemoBookingsManagementPage: React.FC = () => {
   };
 
   const handleStatusUpdate = async (bookingId: string, newStatus: DemoBooking['status']) => {
+    const who = bookings.find(b => b.id === bookingId)?.name || 'this booking';
+    const verb = newStatus === 'confirmed' ? 'Confirm' : newStatus === 'completed' ? 'Complete' : newStatus === 'cancelled' ? 'Cancel' : 'Update';
+    if (!(await confirmDialog({
+      title: `${verb} demo booking?`,
+      message: `Mark the demo booking for ${who} as ${newStatus}?`,
+      confirmText: newStatus === 'cancelled' ? 'Yes, cancel booking' : `Mark ${newStatus}`,
+      danger: newStatus === 'cancelled',
+    }))) return;
     try {
       const updatedBooking = await updateDemoBookingStatus(
         bookingId,
@@ -129,13 +138,15 @@ const DemoBookingsManagementPage: React.FC = () => {
       fetchStats();
       setIsModalOpen(false);
       setSelectedBooking(null);
+      toast.success(`Demo booking for ${who} marked ${newStatus}`);
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to update booking status');
+      toastError(err, 'Failed to update booking status');
     }
   };
 
   const handleDelete = async (bookingId: string) => {
-    if (window.confirm('Are you sure you want to delete this demo booking?')) {
+    const who = bookings.find(b => b.id === bookingId)?.name;
+    if (await confirmDialog({ title: 'Delete demo booking?', message: `The demo booking${who ? ` for ${who}` : ''} will be deleted. This cannot be undone.`, confirmText: 'Delete booking', danger: true })) {
       try {
         await deleteDemoBooking(bookingId);
         setBookings(prev => prev.filter(b => b.id !== bookingId));
@@ -145,8 +156,9 @@ const DemoBookingsManagementPage: React.FC = () => {
           return next;
         });
         fetchStats();
+        toast.success('Demo booking deleted');
       } catch (err) {
-        alert(err instanceof Error ? err.message : 'Failed to delete booking');
+        toastError(err, 'Failed to delete booking');
       }
     }
   };
@@ -163,7 +175,7 @@ const DemoBookingsManagementPage: React.FC = () => {
   const sendWhatsApp = async (booking: DemoBooking, kind: 'ack' | 'confirm') => {
     const number = whatsAppNumber(booking.phoneNumber);
     if (!number) {
-      alert('This booking has no usable phone number.');
+      toast.warning('This booking has no usable phone number.');
       return;
     }
     openWhatsApp(number, kind === 'confirm' ? confirmMessage(booking) : ackMessage(booking));
@@ -173,6 +185,7 @@ const DemoBookingsManagementPage: React.FC = () => {
       setSelectedBooking(prev => (prev && prev.id === booking.id ? updated : prev));
     } catch (err) {
       console.error('Could not record WhatsApp send:', err);
+      toast.warning('WhatsApp opened, but the send could not be recorded on this booking.');
     }
   };
 
@@ -222,7 +235,7 @@ const DemoBookingsManagementPage: React.FC = () => {
       await navigator.clipboard.writeText(shareText);
       setCopied(true);
     } catch {
-      alert('Could not copy. Please select the text and copy it manually.');
+      toast.error('Could not copy. Please select the text and copy it manually.');
     }
   };
 

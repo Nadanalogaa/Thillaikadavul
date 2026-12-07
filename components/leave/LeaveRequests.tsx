@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, Check, X } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { cancelLeaveRequest, createLeaveRequest, decideLeaveRequest, getLeaveRequests, type LeaveRow } from '../../api';
+import { toast, toastError, confirmDialog, promptDialog } from '../common/feedback';
 
 // Leave requests, shared by the family, teacher and admin pages: a form to ask
 // for leave, and a list where the people who decide can approve or decline.
@@ -66,9 +67,10 @@ export const LeaveRequestForm: React.FC<{ students?: { id: number; name: string 
         try {
             await createLeaveRequest({ student_id: students ? Number(studentId) : undefined, from_date: from, to_date: last, reason: reason.trim() });
             setDone('Leave request sent. You will be told once it is approved.');
+            toast.success('You will be told once it is approved.', 'Leave request sent');
             setFrom(''); setTo(''); setReason('');
             onDone();
-        } catch (err) { setError(err instanceof Error ? err.message : 'Could not send the request.'); }
+        } catch (err) { setError(err instanceof Error ? err.message : 'Could not send the request.'); toastError(err, 'Could not send the request.'); }
         finally { setBusy(false); }
     };
 
@@ -117,15 +119,17 @@ export const LeaveRequestList: React.FC<{ rows: LeaveRow[] | null; error?: strin
     const muted = dark ? 'text-gray-400' : 'text-gray-500';
     const strong = dark ? 'text-white' : 'text-gray-900';
 
-    const act = async (id: number, fn: () => Promise<unknown>) => {
+    const act = async (id: number, fn: () => Promise<unknown>, success: string) => {
         setBusy(id); setErr(null);
-        try { await fn(); onChanged(); } catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong.'); }
+        try { await fn(); toast.success(success); onChanged(); } catch (e) { setErr(e instanceof Error ? e.message : 'Something went wrong.'); toastError(e); }
         finally { setBusy(null); }
     };
-    const decide = (r: LeaveRow, action: 'approve' | 'reject') => {
-        const note = window.prompt(action === 'approve' ? `Approve ${r.person_name}'s leave (${leaveWhen(r)})?\n\nNote to the family (optional):` : `Decline ${r.person_name}'s leave (${leaveWhen(r)})?\n\nReason (optional):`, '');
+    const decide = async (r: LeaveRow, action: 'approve' | 'reject') => {
+        const note = await promptDialog(action === 'approve'
+            ? { title: 'Approve leave?', message: `Approve ${r.person_name}'s leave (${leaveWhen(r)}).`, label: 'Note to the family (optional)', defaultValue: '', multiline: true, confirmText: 'Approve' }
+            : { title: 'Decline leave?', message: `Decline ${r.person_name}'s leave (${leaveWhen(r)}).`, label: 'Reason (optional)', defaultValue: '', multiline: true, confirmText: 'Decline' });
         if (note === null) return;
-        act(r.id, () => decideLeaveRequest(r.id, action, note.trim()));
+        act(r.id, () => decideLeaveRequest(r.id, action, note.trim()), action === 'approve' ? 'Leave approved' : 'Leave declined');
     };
 
     if (error) return <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>;
@@ -159,7 +163,7 @@ export const LeaveRequestList: React.FC<{ rows: LeaveRow[] | null; error?: strin
                                     </>
                                 )}
                                 {r.mine && (r.status === 'pending' || r.status === 'approved') && (
-                                    <button type="button" disabled={busy === r.id} onClick={() => { if (window.confirm('Cancel this leave request?')) act(r.id, () => cancelLeaveRequest(r.id)); }}
+                                    <button type="button" disabled={busy === r.id} onClick={async () => { if (await confirmDialog({ title: 'Cancel leave request?', message: `${r.person_name}'s leave (${leaveWhen(r)}) will be cancelled.`, confirmText: 'Cancel leave', cancelText: 'Keep', danger: true })) act(r.id, () => cancelLeaveRequest(r.id), 'Leave request cancelled'); }}
                                         className={`rounded-lg border px-3 py-1.5 text-xs font-medium ${dark ? 'border-gray-600 text-gray-200' : 'border-gray-300 text-gray-700'}`}>Cancel</button>
                                 )}
                             </div>

@@ -14,6 +14,7 @@ import '../../../../di/injection_container.dart';
 import '../../../bloc/course/course_bloc.dart';
 import '../../../bloc/course/course_event.dart';
 import '../../../bloc/course/course_state.dart';
+import '../../../widgets/app_message.dart';
 
 class CourseFormScreen extends StatefulWidget {
   final int? courseId;
@@ -89,12 +90,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error picking file: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        AppMessage.error(context, 'Error picking file: $e');
       }
     }
   }
@@ -119,12 +115,7 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error uploading icon: $e'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        AppMessage.error(context, 'Error uploading icon: $e');
       }
       return null;
     } finally {
@@ -143,6 +134,17 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+
+    if (widget.isEditing) {
+      final name = _nameController.text.trim();
+      final ok = await AppMessage.confirm(
+        context,
+        title: 'Save changes?',
+        message: 'Save changes to ${name.isEmpty ? 'this course' : name}?',
+        confirmLabel: 'Save',
+      );
+      if (!ok || !mounted) return;
+    }
 
     // Upload icon first if a new file was selected
     String? iconUrl = _existingIconUrl;
@@ -206,16 +208,10 @@ class _CourseFormScreenState extends State<CourseFormScreen> {
     return BlocListener<CourseBloc, CourseState>(
       listener: (context, state) {
         if (state is CourseOperationSuccess) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(state.message),
-            backgroundColor: AppColors.success,
-          ));
+          AppMessage.success(context, state.message);
           context.pop(true);
         } else if (state is CourseError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(state.message), backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

@@ -14,6 +14,7 @@ import {
     createBatch, updateBatchDetails, setBatchStudents, removeBatch, moveStudent, slotLines,
 } from '../../services/batchAdminApi';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 // Admin -> Batches. Grid or table of every batch with its teacher, class
 // times and student count up front; open one to see its students and move,
@@ -147,7 +148,7 @@ const BatchesPage: React.FC = () => {
         setBatches(await listBatches());
         setOpenId(saved.id);
         if (saved.repricedBills) {
-            window.alert(`${saved.repricedBills} unpaid bill${saved.repricedBills === 1 ? '' : 's'} for this month updated to the new fee.`);
+            toast.info(`${saved.repricedBills} unpaid bill${saved.repricedBills === 1 ? '' : 's'} for this month updated to the new fee.`);
         }
     };
 
@@ -396,20 +397,27 @@ const BatchPanel: React.FC<{
 
     const run = async (fn: () => Promise<unknown>, done: string) => {
         setBusy(true); setMessage(null);
-        try { await fn(); await onChanged(); setMessage(done); } catch (e) { setMessage(e instanceof Error ? e.message : 'Something went wrong.'); }
+        try { await fn(); await onChanged(); setMessage(done); toast.success(done); } catch (e) { setMessage(e instanceof Error ? e.message : 'Something went wrong.'); toastError(e); }
         finally { setBusy(false); }
     };
 
-    const remove = (s: AdminStudent) => {
-        if (!window.confirm(`Remove ${s.name} from ${batch.name}? They stay enrolled in ${batch.courseName || 'the course'}.`)) return;
+    const remove = async (s: AdminStudent) => {
+        if (!(await confirmDialog({
+            title: 'Remove from batch?',
+            message: `${s.name} will be removed from ${batch.name}. They stay enrolled in ${batch.courseName || 'the course'}.`,
+            confirmText: 'Remove from batch',
+            danger: true,
+        }))) return;
         run(() => setBatchStudents(batch.id, batch.studentIds.filter(id => id !== s.id)).then(onReplace), `${s.name} removed from ${batch.name}.`);
     };
 
-    const del = () => {
-        if (batch.studentIds.length > 0) { window.alert('Move or remove the students first, then delete the batch.'); return; }
-        if (!window.confirm(`Delete ${batch.name}? This cannot be undone.`)) return;
+    const del = async () => {
+        if (batch.studentIds.length > 0) { toast.warning('Move or remove the students first, then delete the batch.'); return; }
+        if (!(await confirmDialog({ title: 'Delete batch?', message: `${batch.name} will be deleted. This cannot be undone.`, confirmText: 'Delete batch', danger: true }))) return;
         setBusy(true);
-        removeBatch(batch.id).then(onDeleted).catch(e => { setMessage(e.message); setBusy(false); });
+        removeBatch(batch.id)
+            .then(() => { toast.success(`${batch.name} deleted`); onDeleted(); })
+            .catch(e => { setMessage(e.message); toastError(e, 'Could not delete the batch.'); setBusy(false); });
     };
 
     return (
@@ -479,8 +487,14 @@ const BatchPanel: React.FC<{
                     from={batch}
                     options={sameCourse}
                     onClose={() => setMoving(null)}
-                    onMove={to => {
+                    onMove={async to => {
                         const s = moving;
+                        if (!(await confirmDialog({
+                            title: `Move ${s.name}?`,
+                            message: `${s.name} will move from ${batch.name} to ${to.name}. Grade and fees stay the same.`,
+                            confirmText: `Move to ${to.name}`,
+                            danger: false,
+                        }))) return;
                         setMoving(null);
                         run(() => moveStudent(s.id, batch.id, to.id), `${s.name} moved to ${to.name}.`);
                     }}
@@ -492,7 +506,13 @@ const BatchPanel: React.FC<{
                     batches={batches}
                     students={students}
                     onClose={() => setAdding(false)}
-                    onAdd={ids => {
+                    onAdd={async ids => {
+                        if (!(await confirmDialog({
+                            title: `Add ${ids.length} student${ids.length === 1 ? '' : 's'}?`,
+                            message: `Add ${ids.length === 1 ? (students.find(x => x.id === ids[0])?.name || '1 student') : `${ids.length} students`} to ${batch.name}?`,
+                            confirmText: 'Add to batch',
+                            danger: false,
+                        }))) return;
                         setAdding(false);
                         run(() => setBatchStudents(batch.id, [...batch.studentIds, ...ids]).then(onReplace),
                             `${ids.length} student${ids.length === 1 ? '' : 's'} added to ${batch.name}.`);
@@ -646,11 +666,15 @@ const BatchForm: React.FC<{
             maxStudents: max ? Number(max) : null,
             monthlyFee: Number(fee) > 0 ? Number(fee) : null,
         };
+        if (batch && !(await confirmDialog({ title: 'Save changes?', message: `Save changes to ${batch.name}?`, confirmText: 'Save changes', danger: false }))) return;
         setSaving(true); setError(null);
         try {
-            onSaved(batch ? await updateBatchDetails(batch.id, input) : await createBatch(input));
+            const saved = batch ? await updateBatchDetails(batch.id, input) : await createBatch(input);
+            toast.success(batch ? 'Batch saved successfully' : `Batch ${saved.name || name.trim()} created`);
+            onSaved(saved);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not save the batch.');
+            toastError(err, 'Could not save the batch.');
             setSaving(false);
         }
     };

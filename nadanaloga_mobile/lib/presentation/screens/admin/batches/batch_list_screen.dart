@@ -10,6 +10,7 @@ import '../../../../di/injection_container.dart';
 import '../../../bloc/batch/batch_bloc.dart';
 import '../../../bloc/batch/batch_event.dart';
 import '../../../bloc/batch/batch_state.dart';
+import '../../../widgets/app_message.dart';
 import '../../../widgets/batch_views.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/empty_state_widget.dart';
@@ -166,14 +167,9 @@ class _BatchListScreenState extends State<BatchListScreen> {
             // batch" count with it.
             _notInBatchKey.currentState?.reload();
           } else if (state is BatchOperationSuccess) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text(state.message)));
+            AppMessage.success(context, state.message);
           } else if (state is BatchError && _cache != null) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                  content: Text(state.message),
-                  backgroundColor: AppColors.error),
-            );
+            AppMessage.error(context, state.message);
           }
         },
         builder: (context, state) {

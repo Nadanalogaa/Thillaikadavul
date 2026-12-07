@@ -8,6 +8,7 @@ import '../../../../di/injection_container.dart';
 import '../../../bloc/user_management/user_management_bloc.dart';
 import '../../../bloc/user_management/user_management_event.dart';
 import '../../../bloc/user_management/user_management_state.dart';
+import '../../../widgets/app_message.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../widgets/user_card.dart';
 
@@ -176,16 +177,9 @@ class _UserListViewState extends State<_UserListView> {
             child: BlocConsumer<UserManagementBloc, UserManagementState>(
               listener: (context, state) {
                 if (state is UserManagementOperationSuccess) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(state.message)),
-                  );
+                  AppMessage.success(context, state.message);
                 } else if (state is UserManagementError) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(state.message),
-                      backgroundColor: AppColors.error,
-                    ),
-                  );
+                  AppMessage.error(context, state.message);
                 }
               },
               builder: (context, state) {

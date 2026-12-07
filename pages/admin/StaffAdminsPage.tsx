@@ -4,6 +4,7 @@ import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import Modal from '../../components/Modal';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 // Super admin -> Staff admins: logins for office staff. Staff admins see and
 // edit everything (students, batches, fees, expenses…) but cannot delete;
@@ -35,7 +36,7 @@ const StaffAdminsPage: React.FC = () => {
     }
     const act = async (fn: () => Promise<unknown>, done: string) => {
         setMsg(null); setError(null);
-        try { await fn(); setMsg(done); await load(); } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong.'); }
+        try { await fn(); toast.success(done); await load(); } catch (e) { toastError(e, 'Something went wrong.'); }
     };
 
     return (
@@ -69,10 +70,12 @@ const StaffAdminsPage: React.FC = () => {
                                 <span className="flex flex-wrap gap-2">
                                     <button type="button" onClick={() => setForm(a)} className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-600 dark:text-gray-200">Edit</button>
                                     <button type="button" onClick={() => setReset(a)} className="inline-flex items-center gap-1 rounded-lg border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-600 dark:text-gray-200"><KeyRound className="h-3.5 w-3.5" /> Reset password</button>
-                                    <button type="button" onClick={() => window.confirm(a.status === 'active' ? `Turn off ${a.name}'s access? They are signed out at once.` : `Turn ${a.name}'s access back on?`)
+                                    <button type="button" onClick={async () => (await confirmDialog(a.status === 'active'
+                                        ? { title: 'Turn off access?', message: `Turn off ${a.name}'s access? They are signed out at once.`, confirmText: 'Turn off', danger: true }
+                                        : { title: 'Turn access back on?', message: `Turn ${a.name}'s access back on? They can sign in again.`, confirmText: 'Turn on', danger: false }))
                                         && act(() => send(`/api/staff-admins/${a.id}`, 'PUT', { status: a.status === 'active' ? 'inactive' : 'active' }), a.status === 'active' ? `${a.name}'s access turned off.` : `${a.name} can sign in again.`)}
                                         className={`rounded-lg border px-3 py-1.5 text-sm font-medium ${a.status === 'active' ? 'border-amber-300 text-amber-800 hover:bg-amber-50' : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50'}`}>{a.status === 'active' ? 'Turn off' : 'Turn on'}</button>
-                                    <button type="button" onClick={() => window.confirm(`Remove ${a.name} as an admin? Their login stops working.`) && act(() => send(`/api/staff-admins/${a.id}`, 'DELETE'), `${a.name} removed.`)}
+                                    <button type="button" onClick={async () => (await confirmDialog({ title: 'Remove admin?', message: `Remove ${a.name} as an admin? Their login stops working.`, confirmText: 'Remove', danger: true })) && act(() => send(`/api/staff-admins/${a.id}`, 'DELETE'), `${a.name} removed.`)}
                                         className="rounded-lg border border-red-200 px-3 py-1.5 text-sm font-medium text-red-600 hover:bg-red-50">Remove</button>
                                 </span>
                             )}
@@ -80,8 +83,8 @@ const StaffAdminsPage: React.FC = () => {
                     );
                 })}
             </ul>
-            {form && <AdminForm admin={form} onClose={() => setForm(null)} onSaved={m => { setForm(null); setMsg(m); load(); }} />}
-            {reset && <ResetForm admin={reset} onClose={() => setReset(null)} onSaved={m => { setReset(null); setMsg(m); }} />}
+            {form && <AdminForm admin={form} onClose={() => setForm(null)} onSaved={m => { setForm(null); toast.success(m); load(); }} />}
+            {reset && <ResetForm admin={reset} onClose={() => setReset(null)} onSaved={m => { setReset(null); toast.success(m); }} />}
         </AdminLayout>
     );
 };
@@ -97,11 +100,13 @@ const AdminForm: React.FC<{ admin: Partial<Admin>; onClose: () => void; onSaved:
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const submit = async (e: React.FormEvent) => {
-        e.preventDefault(); setBusy(true); setError(null);
+        e.preventDefault();
+        if (admin.id && !(await confirmDialog({ title: 'Save changes?', message: `Save changes to ${admin.name || 'this admin'}?`, confirmText: 'Save changes', danger: false }))) return;
+        setBusy(true); setError(null);
         try {
             if (admin.id) await send(`/api/staff-admins/${admin.id}`, 'PUT', { name, email, phone });
             else await send('/api/staff-admins', 'POST', { name, email, phone, password });
-            onSaved(admin.id ? `${name} updated.` : `${name} added. They sign in at the admin login with ${email} and the password you set, then choose their own.`);
+            onSaved(admin.id ? `${name} saved successfully.` : `${name} added. They sign in at the admin login with ${email} and the password you set, then choose their own.`);
         } catch (err) { setError(err instanceof Error ? err.message : 'Could not save.'); setBusy(false); }
     };
     return (

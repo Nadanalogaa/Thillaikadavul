@@ -14,6 +14,7 @@ import AdminLayout from '../../components/admin/AdminLayout';
 import { useTheme } from '../../contexts/ThemeContext';
 import { compactTimes } from '../../utils/compactTimes';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 type SortDirection = 'ascending' | 'descending';
 type SortConfig = { key: keyof User; direction: SortDirection } | null;
@@ -126,13 +127,18 @@ const TeacherListPage: React.FC = () => {
     };
     
     const handleStatusChange = async (userId: string, newStatus: UserStatus, userName: string) => {
-        if (window.confirm(`Are you sure you want to change ${userName}'s status to "${newStatus}"?`)) {
-            try {
-                await updateUserByAdmin(userId, { status: newStatus });
-                setAllUsers(prev => prev.map(u => (u.id === userId ? { ...u, status: newStatus } : u)));
-            } catch (err) {
-                alert(err instanceof Error ? err.message : 'Failed to update status.');
-            }
+        if (!(await confirmDialog({
+            title: 'Change status?',
+            message: `Change ${userName}'s status to "${newStatus}"?`,
+            confirmText: 'Change status',
+            danger: false,
+        }))) return;
+        try {
+            await updateUserByAdmin(userId, { status: newStatus });
+            setAllUsers(prev => prev.map(u => (u.id === userId ? { ...u, status: newStatus } : u)));
+            toast.success(`${userName}'s status changed to ${newStatus}`, 'Saved successfully');
+        } catch (err) {
+            toastError(err, 'Failed to update status.');
         }
     };
 
@@ -219,14 +225,20 @@ const TeacherListPage: React.FC = () => {
     const handleEditUser = (user: User) => setEditingUser(user);
 
     const handleDeleteUser = async (userId: string) => {
-        if (window.confirm('Are you sure you want to move this teacher to the trash?')) {
-            try {
-                await deleteUserByAdmin(userId);
-                // Refetch all users to ensure students assigned to this teacher are updated
-                await fetchData();
-            } catch (err) {
-                alert(err instanceof Error ? err.message : 'Failed to delete teacher.');
-            }
+        const name = allUsers.find(u => u.id === userId)?.name || 'This teacher';
+        if (!(await confirmDialog({
+            title: 'Move to trash?',
+            message: `${name} will be moved to the trash. You can restore them from Trash.`,
+            confirmText: 'Move to trash',
+            danger: true,
+        }))) return;
+        try {
+            await deleteUserByAdmin(userId);
+            // Refetch all users to ensure students assigned to this teacher are updated
+            await fetchData();
+            toast.success(`${name} moved to trash`);
+        } catch (err) {
+            toastError(err, 'Failed to delete teacher.');
         }
     };
     
@@ -234,21 +246,31 @@ const TeacherListPage: React.FC = () => {
         const selectedCount = selectedTeachers.size;
         if (selectedCount === 0) return;
 
-        if (window.confirm(`Are you sure you want to move ${selectedCount} selected teacher(s) to the trash? This will unassign them from all students.`)) {
-            try {
-                const deletePromises = Array.from(selectedTeachers).map(userId => deleteUserByAdmin(userId));
-                await Promise.all(deletePromises);
-                
-                setSelectedTeachers(new Set());
-                await fetchData();
-                alert(`${selectedCount} teacher(s) moved to trash successfully.`);
-            } catch (err) {
-                alert(err instanceof Error ? err.message : 'An error occurred while deleting teachers.');
-            }
+        if (!(await confirmDialog({
+            title: `Move ${selectedCount} teacher${selectedCount === 1 ? '' : 's'} to trash?`,
+            message: `The ${selectedCount} selected teacher${selectedCount === 1 ? '' : 's'} will be moved to the trash and unassigned from all students. You can restore them from Trash.`,
+            confirmText: 'Move to trash',
+            danger: true,
+        }))) return;
+        try {
+            const deletePromises = Array.from(selectedTeachers).map(userId => deleteUserByAdmin(userId));
+            await Promise.all(deletePromises);
+
+            setSelectedTeachers(new Set());
+            await fetchData();
+            toast.success(`${selectedCount} teacher${selectedCount === 1 ? '' : 's'} moved to trash`);
+        } catch (err) {
+            toastError(err, 'An error occurred while deleting teachers.');
         }
     };
 
     const handleSaveUsers = async (usersToUpdate: User[]) => {
+        const names = usersToUpdate.map(u => u.name).filter(Boolean).join(', ');
+        if (!(await confirmDialog({
+            title: `Save changes to ${names || 'this teacher'}?`,
+            confirmText: 'Save changes',
+            danger: false,
+        }))) return;
         try {
             await Promise.all(usersToUpdate.map(user => updateUserByAdmin(user.id, user)));
             setEditingUser(null);
@@ -258,12 +280,12 @@ const TeacherListPage: React.FC = () => {
             // Show success message with notification status
             const hasScheduleChanges = usersToUpdate.some(user => user.schedules && user.schedules.length > 0);
             const successMessage = hasScheduleChanges
-                ? `✅ Teacher profile updated successfully! 📧 Email notifications and in-app notifications sent to affected students, teachers, and admin regarding schedule changes.`
-                : `✅ Teacher profile updated successfully! 📧 Email notifications and in-app notifications sent regarding profile changes.`;
+                ? 'Teacher profile saved. Affected students, teachers and admin are notified of the schedule changes.'
+                : 'Teacher profile saved. Notifications sent.';
 
-            alert(successMessage);
+            toast.success(successMessage, 'Saved successfully');
         } catch (err) {
-            alert(err instanceof Error ? err.message : 'Failed to save teacher.');
+            toastError(err, 'Failed to save teacher.');
         }
     };
     
@@ -279,11 +301,11 @@ const TeacherListPage: React.FC = () => {
 
             await fetchData();
             setIsAddModalOpen(false);
-            alert(batchIds.length > 0
-                ? `✅ Teacher "${teacherData.name || 'New Teacher'}" created and assigned to ${batchIds.length} batch${batchIds.length === 1 ? '' : 'es'}.`
-                : `✅ Teacher "${teacherData.name || 'New Teacher'}" created successfully.`);
+            toast.success(batchIds.length > 0
+                ? `${teacherData.name || 'New teacher'} created and assigned to ${batchIds.length} batch${batchIds.length === 1 ? '' : 'es'}.`
+                : `${teacherData.name || 'New teacher'} created.`, 'Teacher added successfully');
         } catch (err) {
-            alert(err instanceof Error ? err.message : 'Failed to create the teacher.');
+            toastError(err, 'Failed to create the teacher.');
         }
     };
 

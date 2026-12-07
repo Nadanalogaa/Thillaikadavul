@@ -5,6 +5,7 @@ import { GRADES } from '../../constants';
 import { getCourses, getGrades, getBatches } from '../../api';
 import { useTheme } from '../../contexts/ThemeContext';
 import BatchPicker from './BatchPicker';
+import { toast } from '../common/feedback';
 import {
     FormModalShell, Section, Field, FieldGrid, PhotoPicker,
     inputClass, selectClass, textareaClass,
@@ -85,11 +86,11 @@ const AddStudentModal: React.FC<AddStudentModalProps> = ({ isOpen, onClose, onSa
         const email = (formData.email || '').trim();
         const phoneDigits = (formData.contactNumber || '').replace(/\D/g, '');
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-            alert('Please enter a valid email address.');
+            toast.warning('Please enter a valid email address.');
             return;
         }
         if (phoneDigits && phoneDigits.length !== 10) {
-            alert('Please enter a valid 10-digit phone number.');
+            toast.warning('Please enter a valid 10-digit phone number.');
             return;
         }
         setIsLoading(true);

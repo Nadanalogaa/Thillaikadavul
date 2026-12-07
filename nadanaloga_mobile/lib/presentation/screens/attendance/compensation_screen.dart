@@ -7,6 +7,7 @@ import '../../../core/utils/date_display.dart';
 import '../../../data/models/makeup_model.dart';
 import '../../../data/models/student_makeup_model.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 import '../admin/insights/dashboard_widgets.dart';
 import 'makeups_screen.dart';
 import 'student_makeup_planner.dart';
@@ -73,7 +74,9 @@ class _CompensationScreenState extends State<CompensationScreen>
       builder: (_) => const _BatchOffSheet(),
     );
     if (msg == null || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    msg.contains('was not scheduled')
+        ? AppMessage.warning(context, msg)
+        : AppMessage.success(context, msg);
     _batchRefresh.value++;
   }
 
@@ -255,11 +258,13 @@ class _StudentMakeupsTabState extends State<_StudentMakeupsTab>
   }
 
   void _snack(String text, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(text),
-      duration: Duration(seconds: text.length > 90 ? 7 : 4),
-      backgroundColor: error ? AppColors.error : null,
-    ));
+    if (error) {
+      AppMessage.error(context, text);
+    } else if (text.contains('Not arranged:')) {
+      AppMessage.warning(context, text);
+    } else {
+      AppMessage.success(context, text);
+    }
   }
 
   /// "batchId|date" of classes these students already join as a make-up.
@@ -1366,6 +1371,17 @@ class _BatchOffSheetState extends State<_BatchOffSheet> {
         return;
       }
     }
+    final batchName = (_batches ?? const <(int, String)>[])
+        .where((b) => b.$1 == _batchId)
+        .map((b) => b.$2)
+        .firstOrNull;
+    final go = await AppMessage.confirm(context,
+        title: 'Call the class off?',
+        message: 'Call off ${batchName == null ? 'this class' : '"$batchName"'} on '
+            '${makeupDayLabel(_isoOf(_date))}? Families will be told.',
+        confirmLabel: 'Call off',
+        danger: true);
+    if (!go || !mounted) return;
     setState(() {
       _saving = true;
       _error = null;

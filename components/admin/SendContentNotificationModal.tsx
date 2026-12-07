@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { toast, toastError, confirmDialog } from '../common/feedback';
 import SelectedPills from './SelectedPills';
 import Modal from '../Modal';
 import ModalHeader from '../ModalHeader';
@@ -185,8 +186,10 @@ const SendContentNotificationModal: React.FC<SendContentNotificationModalProps> 
         if (!contentItem) return;
         if (finalUserIds.length === 0) {
             setError('Please select at least one recipient.');
+            toast.warning('Please select at least one recipient.');
             return;
         }
+        if (!(await confirmDialog({ title: `Share "${contentItem.title}"?`, message: `It will be shared with ${finalUserIds.length} recipient${finalUserIds.length === 1 ? '' : 's'}, who are notified on the channels switched on in Notification settings.`, confirmText: 'Share', danger: false }))) return;
         setIsSending(true);
         setError(null);
         setSuccess(null);
@@ -217,11 +220,13 @@ const SendContentNotificationModal: React.FC<SendContentNotificationModalProps> 
             // server, on the channels on in Admin -> Notification settings.
             
             setSuccess(`${contentType} shared with ${finalUserIds.length} recipients. They are notified on the channels switched on in Notification settings.`);
+            toast.success(`Shared with ${finalUserIds.length} recipient${finalUserIds.length === 1 ? '' : 's'}.`, 'Sent successfully');
             setTimeout(() => {
                 onClose();
             }, 3000);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to send notification.');
+            toastError(err, 'Failed to send notification.');
         } finally {
             setIsSending(false);
         }

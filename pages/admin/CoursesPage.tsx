@@ -5,6 +5,7 @@ import CourseTable from '../../components/admin/CourseTable';
 import EditCourseModal from '../../components/admin/EditCourseModal';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 // Admin -> Courses: the courses the academy teaches (moved off the dashboard).
 const CoursesPage: React.FC = () => {
@@ -22,24 +23,29 @@ const CoursesPage: React.FC = () => {
     useEffect(() => { load(); }, [load]);
 
     const remove = async (courseId: string) => {
-        if (!window.confirm('Are you sure you want to delete this course?')) return;
+        const name = courses.find(c => c.id === courseId)?.name || 'this course';
+        if (!(await confirmDialog({ title: 'Delete course?', message: `${name} will be deleted. This cannot be undone.`, confirmText: 'Delete course', danger: true }))) return;
         try {
             await deleteCourseByAdmin(courseId);
             setCourses(prev => prev.filter(c => c.id !== courseId));
-        } catch (e) { alert(e instanceof Error ? e.message : 'Failed to delete course.'); }
+            toast.success('Course deleted');
+        } catch (e) { toastError(e, 'Failed to delete course.'); }
     };
 
     const save = async (course: Partial<Course>) => {
+        if (course.id && !(await confirmDialog({ title: 'Save changes?', message: `Save changes to ${course.name || 'this course'}?`, confirmText: 'Save changes', danger: false }))) return;
         try {
             if (course.id) {
                 const saved = await updateCourseByAdmin(course.id, course);
                 setCourses(prev => prev.map(c => (c.id === saved.id ? saved : c)));
+                toast.success('Course saved successfully');
             } else {
                 const created = await addCourseByAdmin(course as Omit<Course, 'id'>);
                 setCourses(prev => [...prev, created]);
+                toast.success('Course added successfully');
             }
             setEditing(null);
-        } catch (e) { alert(e instanceof Error ? e.message : 'Failed to save course.'); }
+        } catch (e) { toastError(e, 'Failed to save course.'); }
     };
 
     return (

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { getReport, reportCsvUrl } from '../../api';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import AdminLayout from '../../components/admin/AdminLayout';
+import { toastError } from '../../components/common/feedback';
 
 type ReportType = 'collections' | 'outstanding' | 'students';
 
@@ -58,7 +59,7 @@ const ReportsPage: React.FC = () => {
       setRows(data.rows || []);
       setTotal(typeof data.total === 'number' ? data.total : null);
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Failed to load report');
+      toastError(e, 'Failed to load report');
     } finally {
       setLoading(false);
     }

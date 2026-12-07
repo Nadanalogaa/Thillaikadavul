@@ -9,6 +9,7 @@ import {
     listGradeOptions, getStudentInvoices, getStudentAttendance, inr, showDate, ageFrom, isPlaceholderEmail,
 } from '../../services/peopleAdminApi';
 import { makeupTime } from '../../components/attendance/MakeupsPanel';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 import { AdminBatch, NamedItem, listBatches, listCourses, placeStudent, slotLines } from '../../services/batchAdminApi';
 
 // Admin -> a student. Everything about them on one full-width page, and the
@@ -79,8 +80,8 @@ const StudentProfileViewPage: React.FC<{ studentId: string }> = ({ studentId }) 
 
     const run = async (key: string, fn: () => Promise<unknown>, done: string) => {
         setBusy(key); setMessage(null);
-        try { await fn(); await load(); setMessage(done); }
-        catch (e) { setMessage(e instanceof Error ? e.message : 'Something went wrong.'); }
+        try { await fn(); await load(); toast.success(done); }
+        catch (e) { toastError(e, 'Something went wrong.'); }
         finally { setBusy(null); }
     };
 
@@ -106,22 +107,39 @@ const StudentProfileViewPage: React.FC<{ studentId: string }> = ({ studentId }) 
     const dueNow = thisMonth.filter(i => i.status !== 'paid').reduce((s, i) => s + i.amount, 0);
     const notTaken = courses.filter(c => !rows.some(r => r.name.toLowerCase() === c.name.toLowerCase()));
 
-    const changeGrade = (courseId: number, gradeId: string, courseName: string) =>
-        run(`g${courseId}`, () => gradeId ? setStudentGrade(id, courseId, Number(gradeId)) : clearStudentGrade(id, courseId),
+    const changeGrade = async (courseId: number, gradeId: string, courseName: string) => {
+        const gradeName = gradeOptions.find(o => o.id === Number(gradeId))?.name;
+        if (!(await confirmDialog(gradeId
+            ? { title: 'Change grade?', message: `Set ${student?.name || 'this student'}'s ${courseName} grade to ${gradeName || 'the selected grade'}? The fee follows it from this month's bill run.`, confirmText: 'Save grade', danger: false }
+            : { title: 'Clear grade?', message: `Clear ${student?.name || 'this student'}'s ${courseName} grade? It will not be billed.`, confirmText: 'Clear grade', danger: true }))) return;
+        return run(`g${courseId}`, () => gradeId ? setStudentGrade(id, courseId, Number(gradeId)) : clearStudentGrade(id, courseId),
             gradeId ? `${courseName} grade saved. The fee follows it from this month's bill run.` : `${courseName} grade cleared: it will not be billed.`);
+    };
 
-    const changeBatch = (courseName: string, newId: string, oldId: number | null) =>
-        run(`b${courseName}`, () => placeStudent(id, newId ? Number(newId) : null, oldId),
-            newId ? `Placed in ${batches.find(b => b.id === Number(newId))?.name}.` : `Taken out of the ${courseName} batch.`);
+    const changeBatch = async (courseName: string, newId: string, oldId: number | null) => {
+        const newName = batches.find(b => b.id === Number(newId))?.name;
+        const oldName = oldId ? batches.find(b => b.id === oldId)?.name : null;
+        if (!(await confirmDialog(newId
+            ? { title: oldId ? 'Move to another batch?' : 'Add to batch?', message: oldId ? `Move ${student?.name || 'this student'} from ${oldName || 'the current batch'} to ${newName || 'the selected batch'}?` : `Add ${student?.name || 'this student'} to ${newName || 'the selected batch'}?`, confirmText: oldId ? 'Move' : 'Add to batch', danger: false }
+            : { title: 'Remove from batch?', message: `Take ${student?.name || 'this student'} out of ${oldName || `the ${courseName} batch`}?`, confirmText: 'Remove', danger: true }))) return;
+        return run(`b${courseName}`, () => placeStudent(id, newId ? Number(newId) : null, oldId),
+            newId ? `Saved successfully. ${oldId ? 'Moved to' : 'Placed in'} ${newName}.` : `Taken out of the ${courseName} batch.`);
+    };
 
-    const removeCourse = (name: string) => {
+    const removeCourse = async (name: string) => {
         if (!student) return;
-        if (!window.confirm(`Remove ${name} for ${student.name}?\n\nThe grade and batch place go too, and it is not billed from next month. Bills already issued stay.`)) return;
+        if (!(await confirmDialog({
+            title: `Remove ${name}?`,
+            message: `Remove ${name} for ${student.name}? The grade and batch place go too, and it is not billed from next month. Bills already issued stay.`,
+            confirmText: 'Remove course',
+            danger: true,
+        }))) return;
         run(`r${name}`, () => updatePerson(id, { courses: student.courses.filter(c => c.toLowerCase() !== name.toLowerCase()) }), `${name} removed.`);
     };
 
-    const addNewCourse = () => {
+    const addNewCourse = async () => {
         if (!student || !addCourse) return;
+        if (!(await confirmDialog({ title: `Add ${addCourse}?`, message: `Add ${addCourse} for ${student.name}? Set its grade to start billing, and pick a batch.`, confirmText: 'Add course', danger: false }))) return;
         run('add', () => updatePerson(id, { courses: [...student.courses, addCourse] }),
             `${addCourse} added. Set its grade to start billing, and pick a batch.`);
         setAddCourse('');
@@ -366,7 +384,7 @@ const StudentProfileViewPage: React.FC<{ studentId: string }> = ({ studentId }) 
             </div>
 
             <PersonEditModal isOpen={editing} personId={id} onClose={() => setEditing(false)}
-                onSaved={async () => { setEditing(false); await load(); setMessage('Details saved.'); }} />
+                onSaved={async () => { setEditing(false); await load(); }} />
         </AdminLayout>
     );
 };

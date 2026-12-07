@@ -14,7 +14,7 @@ num _n(dynamic v) => v is num ? v : num.tryParse('${v ?? ''}') ?? 0;
 
 enum _Period { thisMonth, last3, last6, financialYear, custom }
 
-/// Money in (fees collected) against money out (expenses), month by month.
+/// Money received against money out (expenses), month by month.
 /// Super admin only.
 class AccountsScreen extends StatefulWidget {
   const AccountsScreen({super.key});
@@ -219,14 +219,14 @@ class _AccountsScreenState extends State<AccountsScreen> {
 
     return [
       _kpis([
-        _Kpi('Collected', FeeFormat.rupees(collected), Icons.south_west, AppColors.success),
+        _Kpi('Received', FeeFormat.rupees(collected), Icons.south_west, AppColors.success),
         _Kpi('Expenses', FeeFormat.rupees(expenses), Icons.north_east, AppColors.error),
         _Kpi('Net', FeeFormat.rupees(net), Icons.account_balance_wallet_outlined,
             net >= 0 ? AppColors.success : AppColors.error),
         _Kpi('Margin', margin == null ? '–' : '${_n(margin).round()}%', Icons.percent,
             margin == null ? AppColors.textSecondary : (_n(margin) >= 0 ? AppColors.success : AppColors.error)),
         _Kpi(
-          'Outstanding',
+          'Outstanding, all months',
           FeeFormat.rupees(_n(outstanding['amount'])),
           Icons.hourglass_bottom,
           AppColors.warning,
@@ -240,7 +240,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
       const DashSectionTitle('Expenses by category'),
       _bucketPanel(byCat, empty: 'No expenses in this period.', colorFor: expenseColor, iconFor: expenseIcon),
       const SizedBox(height: 22),
-      const DashSectionTitle('Income'),
+      const DashSectionTitle('Received'),
       DashPanel(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -361,7 +361,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
         children: [
           Row(
             children: [
-              _legend(AppColors.success, 'Collected'),
+              _legend(AppColors.success, 'Received'),
               const SizedBox(width: 14),
               _legend(AppColors.error, 'Expenses'),
             ],

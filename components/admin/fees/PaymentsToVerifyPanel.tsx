@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { toast, toastError, confirmDialog, promptDialog } from '../../common/feedback';
 
 // Admin -> Fees: payment screenshots families sent from the app, waiting to be
 // checked against the bank. One card per screenshot — it may pay several bills
@@ -36,9 +37,9 @@ const PaymentsToVerifyPanel: React.FC<{ onChanged?: () => void }> = ({ onChanged
     const decide = async (p: Proof, status: 'approved' | 'rejected') => {
         let notes: string | null = null;
         if (status === 'rejected') {
-            notes = window.prompt(`Why is ${p.family}'s screenshot not accepted? The family will see this.`, 'Payment not found in the bank account');
+            notes = await promptDialog({ title: 'Reject payment screenshot?', message: `Why is ${p.family}'s screenshot not accepted? The family will see this.`, label: 'Reason', defaultValue: 'Payment not found in the bank account', multiline: true, confirmText: 'Reject' });
             if (notes === null) return;
-        } else if (!window.confirm(`Mark ${p.bills.length === 1 ? 'this bill' : `these ${p.bills.length} bills`} paid (${inr(p.total)}) for ${p.family}?\n\nCheck the amount reached the bank first.`)) {
+        } else if (!(await confirmDialog({ title: 'Verify payment?', message: `Mark ${p.bills.length === 1 ? 'this bill' : `these ${p.bills.length} bills`} paid (${inr(p.total)}) for ${p.family}? Check the amount reached the bank first.`, confirmText: 'Mark as paid' }))) {
             return;
         }
         setBusy(p.payment_id); setMessage(null);
@@ -52,10 +53,13 @@ const PaymentsToVerifyPanel: React.FC<{ onChanged?: () => void }> = ({ onChanged
             setMessage(status === 'approved'
                 ? `${p.family}: ${inr(p.total)} marked paid${d.receipt_number ? ` — receipt ${d.receipt_number}` : ''}.`
                 : `${p.family}: screenshot not accepted. They have been told why.`);
+            if (status === 'approved') toast.success(`${p.family}: ${inr(p.total)} marked paid${d.receipt_number ? ` — receipt ${d.receipt_number}` : ''}.`, 'Payment verified');
+            else toast.success(`${p.family} has been told why.`, 'Screenshot rejected');
             await load();
             onChanged?.();
         } catch (e) {
             setMessage(e instanceof Error ? e.message : 'Could not save.');
+            toastError(e, 'Could not save.');
         } finally { setBusy(null); }
     };
 

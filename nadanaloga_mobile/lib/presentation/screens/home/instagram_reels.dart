@@ -10,6 +10,7 @@ import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/app_link_opener_stub.dart'
     if (dart.library.js_interop) '../../../core/utils/app_link_opener_web.dart';
+import '../../widgets/app_message.dart';
 
 /// The academy's latest Instagram reels, pulled hourly by the server from
 /// nadanaloga_chennai. Reels play inside the app; "Open in Instagram" and
@@ -94,9 +95,7 @@ Future<void> _open(BuildContext context, String url) async {
   if (uri == null) return;
   final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
   if (!ok && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text("Couldn't open Instagram.")),
-    );
+    AppMessage.error(context, "Couldn't open Instagram.");
   }
 }
 

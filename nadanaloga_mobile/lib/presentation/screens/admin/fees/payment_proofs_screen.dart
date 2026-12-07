@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
-import '../../../../config/theme/app_colors.dart';
 import '../../../../config/theme/app_text_styles.dart';
 import '../../../../core/constants/api_endpoints.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../data/models/invoice_payment_model.dart';
 import '../../../../di/injection_container.dart';
+import '../../../widgets/app_message.dart';
 
 class PaymentProofsScreen extends StatefulWidget {
   const PaymentProofsScreen({super.key});
@@ -46,23 +46,14 @@ class _PaymentProofsScreenState extends State<PaymentProofsScreen> {
         setState(() {
           _payments.removeWhere((p) => p.id == payment.id);
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Payment ${status == 'approved' ? 'approved' : 'rejected'}')),
-        );
+        AppMessage.success(context, 'Payment ${status == 'approved' ? 'approved' : 'rejected'}');
       } else {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(response.data?['message'] ?? 'Failed to update payment.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
+        AppMessage.error(context, response.data?['message'] ?? 'Failed to update payment.');
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e'), backgroundColor: AppColors.error),
-        );
+        AppMessage.error(context, 'Failed: $e');
       }
     }
   }

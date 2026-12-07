@@ -13,6 +13,7 @@ import '../../../widgets/confirm_dialog.dart';
 import '../insights/dashboard_widgets.dart';
 import 'expense_data.dart';
 import 'expense_form_screen.dart';
+import '../../../widgets/app_message.dart';
 
 /// One expense with everything entered for it. Edit for any admin; delete only
 /// for the super admin. Pops `true` when it was changed or deleted.
@@ -52,14 +53,13 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       final r = await sl<ApiClient>().dio.delete(ApiEndpoints.expenseById(e.id));
       if (!mounted) return;
       if (r.statusCode == 200) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Expense deleted.')));
+        AppMessage.success(context, 'Expense deleted.');
         Navigator.of(context).pop(true);
         return;
       }
-      showErrorSnack(context, serverMessage(r, 'Could not delete the expense.'));
+      AppMessage.error(context, serverMessage(r, 'Could not delete the expense.'));
     } catch (_) {
-      if (mounted) showErrorSnack(context, 'Connection error. Please try again.');
+      if (mounted) AppMessage.error(context, 'Connection error. Please try again.');
     }
     if (mounted) setState(() => _deleting = false);
   }
@@ -68,7 +68,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     final url = absoluteMediaUrl(e.referenceUrl);
     if (url == null) return;
     final ok = await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    if (!ok && mounted) showErrorSnack(context, 'Could not open the document.');
+    if (!ok && mounted) AppMessage.error(context, 'Could not open the document.');
   }
 
   @override

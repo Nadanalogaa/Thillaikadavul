@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../config/theme/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../data/models/event_model.dart';
 import '../../../../di/injection_container.dart';
 import '../../../bloc/event/event_bloc.dart';
 import '../../../bloc/event/event_event.dart';
 import '../../../bloc/event/event_state.dart';
+import '../../../widgets/app_message.dart';
 
 class EventFormScreen extends StatefulWidget {
   final int? eventId;
@@ -111,8 +111,19 @@ class _EventFormScreenState extends State<EventFormScreen> {
     return '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+
+    if (widget.isEditing) {
+      final name = _titleController.text.trim();
+      final ok = await AppMessage.confirm(
+        context,
+        title: 'Save changes?',
+        message: 'Save changes to ${name.isEmpty ? 'this event' : name}?',
+        confirmLabel: 'Save',
+      );
+      if (!ok || !mounted) return;
+    }
 
     final data = <String, dynamic>{
       'title': _titleController.text.trim(),
@@ -141,15 +152,10 @@ class _EventFormScreenState extends State<EventFormScreen> {
     return BlocListener<EventBloc, EventState>(
       listener: (context, state) {
         if (state is EventOperationSuccess) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(state.message)));
+          AppMessage.success(context, state.message);
           context.pop(true);
         } else if (state is EventError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

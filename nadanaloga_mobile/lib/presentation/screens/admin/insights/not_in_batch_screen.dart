@@ -10,6 +10,7 @@ import '../../../../di/injection_container.dart';
 import '../../../widgets/batch_views.dart';
 import '../../../widgets/confirm_dialog.dart';
 import 'insights_data.dart';
+import '../../../widgets/app_message.dart';
 
 /// Students enrolled in a course but in no batch of it, grouped by course,
 /// each with an "Add to batch" action. Students with no course at all are
@@ -65,12 +66,15 @@ class _NotInBatchScreenState extends State<NotInBatchScreen> {
     }
   }
 
-  void _snack(String msg, {bool error = false}) {
+  void _snack(String msg, {bool error = false, bool success = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? AppColors.error : null,
-    ));
+    if (error) {
+      AppMessage.error(context, msg);
+    } else if (success) {
+      AppMessage.success(context, msg);
+    } else {
+      AppMessage.info(context, msg);
+    }
   }
 
   static String _messageOf(Response r, String fallback) {
@@ -126,6 +130,15 @@ class _NotInBatchScreenState extends State<NotInBatchScreen> {
           confirmLabel: 'Add anyway',
         );
         if (go != true || !mounted) return;
+      } else {
+        if (!mounted) return;
+        if (!await AppMessage.confirm(context,
+            title: 'Add to batch?',
+            message: 'Add ${row.name} to ${batch.batchName}?',
+            confirmLabel: 'Add')) {
+          return;
+        }
+        if (!mounted) return;
       }
       final u = await _api.updateBatch(batch.id, {'student_ids': newIds});
       if (!_ok(u)) {
@@ -138,7 +151,7 @@ class _NotInBatchScreenState extends State<NotInBatchScreen> {
           await _api.assignStudentGrade(row.studentId, courseId, gradeId);
         } catch (_) {}
       }
-      _snack('Added ${row.name} to ${batch.batchName}.');
+      _snack('Added ${row.name} to ${batch.batchName}.', success: true);
       await _load(quiet: true);
     } catch (_) {
       _snack('Could not add ${row.name}. Check the connection.', error: true);

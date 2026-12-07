@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useInView } from 'react-intersection-observer';
 import { Calendar, Clock, User, Phone, Mail, CheckCircle, Star } from 'lucide-react';
+import { toast } from '../common/feedback';
 
 const BookDemoSection: React.FC = () => {
   const [ref, inView] = useInView({ threshold: 0.1 });
@@ -23,7 +24,7 @@ const BookDemoSection: React.FC = () => {
     e.preventDefault();
     // Handle form submission
     console.log('Demo class booking:', formData);
-    alert('Thank you! We will contact you soon to schedule your demo class.');
+    toast.success('We will contact you soon to schedule your demo class.', 'Thank you!');
   };
 
   const features = [

@@ -13,6 +13,7 @@ import '../../../bloc/demo_booking/demo_booking_state.dart';
 import '../../../widgets/confirm_dialog.dart';
 import 'demo_share.dart';
 import 'demo_whatsapp.dart';
+import '../../../widgets/app_message.dart';
 
 class DemoDetailScreen extends StatefulWidget {
   final int bookingId;
@@ -82,6 +83,13 @@ class _DemoDetailScreenState extends State<DemoDetailScreen> {
       );
     }
     if (!mounted) return;
+    final go = await AppMessage.confirm(
+      context,
+      title: 'Confirm demo booking?',
+      message: 'Mark this demo booking as confirmed?',
+      confirmLabel: 'Confirm',
+    );
+    if (!go || !mounted) return;
     String two(int n) => n.toString().padLeft(2, '0');
     context.read<DemoBookingBloc>().add(
           UpdateDemoBooking(id: widget.bookingId, data: {
@@ -100,7 +108,14 @@ class _DemoDetailScreenState extends State<DemoDetailScreen> {
     if (sent && mounted) _loadData();
   }
 
-  void _complete() {
+  Future<void> _complete() async {
+    final go = await AppMessage.confirm(
+      context,
+      title: 'Mark as completed?',
+      message: 'Mark this demo booking as completed?',
+      confirmLabel: 'Mark completed',
+    );
+    if (!go || !mounted) return;
     context.read<DemoBookingBloc>().add(
           UpdateDemoBooking(id: widget.bookingId, data: {'status': 'completed'}),
         );
@@ -167,15 +182,10 @@ class _DemoDetailScreenState extends State<DemoDetailScreen> {
     return BlocListener<DemoBookingBloc, DemoBookingState>(
       listener: (context, state) {
         if (state is DemoBookingOperationSuccess) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(state.message)));
+          AppMessage.success(context, state.message);
           context.pop();
         } else if (state is DemoBookingError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

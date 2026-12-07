@@ -9,6 +9,7 @@ import '../../../../di/injection_container.dart';
 import '../../../bloc/grade_exam/grade_exam_bloc.dart';
 import '../../../bloc/grade_exam/grade_exam_event.dart';
 import '../../../bloc/grade_exam/grade_exam_state.dart';
+import '../../../widgets/app_message.dart';
 
 class ExamFormScreen extends StatefulWidget {
   final int? examId;
@@ -117,8 +118,19 @@ class _ExamFormScreenState extends State<ExamFormScreen> {
         '${time.minute.toString().padLeft(2, '0')}';
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+
+    if (widget.isEditing) {
+      final name = _examNameController.text.trim();
+      final ok = await AppMessage.confirm(
+        context,
+        title: 'Save changes?',
+        message: 'Save changes to ${name.isEmpty ? 'this exam' : name}?',
+        confirmLabel: 'Save',
+      );
+      if (!ok || !mounted) return;
+    }
 
     final data = <String, dynamic>{
       'exam_name': _examNameController.text.trim(),
@@ -149,15 +161,10 @@ class _ExamFormScreenState extends State<ExamFormScreen> {
     return BlocListener<GradeExamBloc, GradeExamState>(
       listener: (context, state) {
         if (state is GradeExamOperationSuccess) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(state.message)));
+          AppMessage.success(context, state.message);
           context.pop(true);
         } else if (state is GradeExamError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

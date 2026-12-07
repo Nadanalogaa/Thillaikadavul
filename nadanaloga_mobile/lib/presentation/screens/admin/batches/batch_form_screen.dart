@@ -14,6 +14,7 @@ import '../../../bloc/batch/batch_bloc.dart';
 import '../../../bloc/batch/batch_event.dart';
 import '../../../bloc/batch/batch_state.dart';
 import '../../home/class_schedule.dart';
+import '../../../widgets/app_message.dart';
 
 class BatchFormScreen extends StatefulWidget {
   final int? batchId;
@@ -166,9 +167,7 @@ class _BatchFormScreenState extends State<BatchFormScreen> {
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
   void _snack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: AppColors.error),
-    );
+    AppMessage.warning(context, msg);
   }
 
   String _firstUnusedDay() {
@@ -253,7 +252,7 @@ class _BatchFormScreenState extends State<BatchFormScreen> {
     );
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
     if (_slots.isEmpty) {
@@ -300,6 +299,14 @@ class _BatchFormScreenState extends State<BatchFormScreen> {
     };
 
     if (widget.isEditing) {
+      final name = _nameController.text.trim();
+      final ok = await AppMessage.confirm(
+        context,
+        title: 'Save changes?',
+        message: 'Save changes to ${name.isEmpty ? 'this batch' : name}?',
+        confirmLabel: 'Save',
+      );
+      if (!ok || !mounted) return;
       context.read<BatchBloc>().add(UpdateBatch(id: widget.batchId!, data: data));
     } else {
       context.read<BatchBloc>().add(CreateBatch(data));
@@ -311,13 +318,10 @@ class _BatchFormScreenState extends State<BatchFormScreen> {
     return BlocListener<BatchBloc, BatchState>(
       listener: (context, state) {
         if (state is BatchOperationSuccess) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(state.message)));
+          AppMessage.success(context, state.message);
           context.pop(true);
         } else if (state is BatchError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(state.message), backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

@@ -9,6 +9,7 @@ import '../../../../di/injection_container.dart';
 import '../../../bloc/auth/auth_bloc.dart';
 import '../../../bloc/auth/auth_event.dart';
 import '../../../bloc/auth/auth_state.dart';
+import '../../../widgets/app_message.dart';
 import '../../../widgets/confirm_dialog.dart';
 
 class AdminSettingsScreen extends StatefulWidget {
@@ -320,35 +321,20 @@ class _AdminSettingsScreenState extends State<AdminSettingsScreen> {
 
                             if (response.statusCode == 200) {
                               Navigator.of(dialogContext).pop();
-                              ScaffoldMessenger.of(this.context).showSnackBar(
-                                const SnackBar(
-                                  content:
-                                      Text('Password changed successfully'),
-                                  backgroundColor: AppColors.success,
-                                ),
-                              );
+                              AppMessage.success(this.context,
+                                  'Password changed successfully');
                             } else {
                               final message =
                                   response.data?['message'] as String? ??
                                       'Failed to change password';
                               setDialogState(() => isLoading = false);
-                              ScaffoldMessenger.of(this.context).showSnackBar(
-                                SnackBar(
-                                  content: Text(message),
-                                  backgroundColor: AppColors.error,
-                                ),
-                              );
+                              AppMessage.error(this.context, message);
                             }
                           } catch (e) {
                             if (!mounted) return;
                             setDialogState(() => isLoading = false);
-                            ScaffoldMessenger.of(this.context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                    'Error: ${e.toString()}'),
-                                backgroundColor: AppColors.error,
-                              ),
-                            );
+                            AppMessage.error(
+                                this.context, 'Error: ${e.toString()}');
                           }
                         },
                   child: isLoading

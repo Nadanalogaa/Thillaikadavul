@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { getMakeups, scheduleMakeup, closeMakeup, reinstateClass, type MakeupRow } from '../../api';
+import { toast, toastError, confirmDialog } from '../common/feedback';
 
 // Make-up (compensation) classes: a cancelled class is "owed" until someone
 // fixes the day, "scheduled" once it has a date and time (it can still be moved),
@@ -68,8 +69,8 @@ const MakeupsPanel: React.FC<{ canUndo?: boolean; canSchedule?: boolean; onCount
 
     const run = async (id: number, fn: () => Promise<unknown>, done: string) => {
         setBusy(id); setError(''); setNotice('');
-        try { await fn(); setEditing(null); setNotice(done); await load(); onChanged?.(); }
-        catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong'); }
+        try { await fn(); setEditing(null); setNotice(done); toast.success(done); await load(); onChanged?.(); }
+        catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong'); toastError(e); }
         finally { setBusy(null); }
     };
 
@@ -80,12 +81,12 @@ const MakeupsPanel: React.FC<{ canUndo?: boolean; canSchedule?: boolean; onCount
         run(r.id, () => scheduleMakeup(r.id, draft.date, draft.start || undefined, draft.end || undefined),
             r.state === 'scheduled' ? 'Make-up moved. Families, the teacher and admins have been told.' : 'Make-up scheduled. Families, the teacher and admins have been told.');
     };
-    const markDone = (r: MakeupRow) => {
-        if (!window.confirm(`Mark the make-up for "${r.batch_name}" as done?\n\n(It closes by itself when attendance is marked for the make-up class.)`)) return;
+    const markDone = async (r: MakeupRow) => {
+        if (!(await confirmDialog({ title: 'Mark make-up as done?', message: `The make-up for "${r.batch_name}" will be marked as done. (It closes by itself when attendance is marked for the make-up class.)`, confirmText: 'Mark as done' }))) return;
         run(r.id, () => closeMakeup(r.id), 'Make-up marked as done.');
     };
-    const undo = (r: MakeupRow) => {
-        if (!window.confirm(`Undo the cancellation of "${r.batch_name}" on ${makeupDay(r.cancelled_date)}?\n\nThe class goes back to "not marked"${r.makeup_id ? ' and the planned make-up is removed' : ''}. Nothing is sent to families.`)) return;
+    const undo = async (r: MakeupRow) => {
+        if (!(await confirmDialog({ title: 'Undo cancellation?', message: `"${r.batch_name}" on ${makeupDay(r.cancelled_date)} goes back to "not marked"${r.makeup_id ? ' and the planned make-up is removed' : ''}. Nothing is sent to families.`, confirmText: 'Undo cancellation' }))) return;
         run(r.id, () => reinstateClass(r.id), 'Cancellation undone.');
     };
 

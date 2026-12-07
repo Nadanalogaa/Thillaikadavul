@@ -10,6 +10,7 @@ import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/utils/fee_format.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 import '../../widgets/receipt_sheet.dart';
 import 'order_items_section.dart';
 import 'student_payment_proof_screen.dart';
@@ -97,10 +98,11 @@ class _HouseholdFeesScreenState extends State<HouseholdFeesScreen> {
 
   void _snack(String msg, {bool error = true}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg),
-      backgroundColor: error ? AppColors.error : AppColors.success,
-    ));
+    if (error) {
+      AppMessage.error(context, msg);
+    } else {
+      AppMessage.success(context, msg);
+    }
   }
 
   Future<void> _uploadReceipt(int invoiceId) async {

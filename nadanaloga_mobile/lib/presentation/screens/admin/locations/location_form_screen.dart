@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../config/theme/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../data/models/location_model.dart';
 import '../../../../di/injection_container.dart';
 import '../../../bloc/location/location_bloc.dart';
 import '../../../bloc/location/location_event.dart';
 import '../../../bloc/location/location_state.dart';
+import '../../../widgets/app_message.dart';
 
 class LocationFormScreen extends StatefulWidget {
   final int? locationId;
@@ -75,7 +75,7 @@ class _LocationFormScreenState extends State<LocationFormScreen> {
     super.dispose();
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
 
     final data = {
@@ -102,6 +102,13 @@ class _LocationFormScreenState extends State<LocationFormScreen> {
     };
 
     if (widget.isEditing) {
+      if (!await AppMessage.confirm(context,
+          title: 'Save changes?',
+          message: 'Save changes to "${_nameController.text.trim()}"?',
+          confirmLabel: 'Save')) {
+        return;
+      }
+      if (!mounted) return;
       context
           .read<LocationBloc>()
           .add(UpdateLocation(id: widget.locationId!, data: data));
@@ -115,15 +122,10 @@ class _LocationFormScreenState extends State<LocationFormScreen> {
     return BlocListener<LocationBloc, LocationState>(
       listener: (context, state) {
         if (state is LocationOperationSuccess) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(state.message)));
+          AppMessage.success(context, state.message);
           context.pop(true);
         } else if (state is LocationError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(

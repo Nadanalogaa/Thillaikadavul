@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { getAppSettings, saveAppSettings, type AppVersionSettings } from '../../api';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 // Admin → App update. Tells the mobile app which version families should be
 // running. Build numbers, not version names, because they are whole numbers
@@ -44,13 +45,16 @@ const AppUpdatePage: React.FC = () => {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!(await confirmDialog({ title: 'Save app settings?', message: 'Save changes to the app update and payment settings? Families see them the next time they open the app.', confirmText: 'Save changes', danger: false }))) return;
     setSaving(true);
     setError(null);
     try {
       setForm({ ...BLANK, ...(await saveAppSettings(form)) });
       setSaved(true);
+      toast.success('App settings saved successfully');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save.');
+      toastError(err, 'Could not save.');
     } finally {
       setSaving(false);
     }

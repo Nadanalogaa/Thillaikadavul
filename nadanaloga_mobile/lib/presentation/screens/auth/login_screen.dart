@@ -10,6 +10,7 @@ import '../../../di/injection_container.dart';
 import '../../bloc/auth/auth_bloc.dart';
 import '../../bloc/auth/auth_event.dart';
 import '../../bloc/auth/auth_state.dart';
+import '../../widgets/app_message.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -98,16 +99,7 @@ class _LoginScreenState extends State<LoginScreen>
         if (state is AuthAuthenticated) {
           _handleAuthenticated(state);
         } else if (state is AuthError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(state.message),
-              backgroundColor: AppColors.error,
-              behavior: SnackBarBehavior.floating,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(
@@ -362,11 +354,10 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
         password: _passwordController.text,
       );
       if (r.statusCode == 200) {
-        if (mounted) Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Password updated. Please log in with your new password.'),
-          backgroundColor: AppColors.success,
-        ));
+        if (!mounted) return;
+        AppMessage.success(
+            context, 'Password updated. Please log in with your new password.');
+        Navigator.pop(context);
       } else {
         setState(() => _error = r.data?['message'] ?? 'Could not reset password.');
       }

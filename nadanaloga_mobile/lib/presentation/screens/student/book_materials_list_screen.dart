@@ -7,6 +7,7 @@ import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
 import '../../../data/models/book_material_model.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 
 /// Book Materials — the same list the web "Book Materials" menu shows.
 /// Materials addressed to specific students are only shown to [studentId].
@@ -61,10 +62,7 @@ class _BookMaterialsListScreenState extends State<BookMaterialsListScreen> {
     if (uri == null) return;
     final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
     if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Could not open this file.'),
-        backgroundColor: AppColors.error,
-      ));
+      AppMessage.error(context, 'Could not open this file.');
     }
   }
 

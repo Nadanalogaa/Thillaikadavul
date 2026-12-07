@@ -4,6 +4,7 @@ import type { Event, User, EventNotification } from '../../types';
 import { getEvents, getFamilyStudents, getStudentEvents, getEventNotifications, markEventNotificationAsRead, getCurrentUser, submitEventResponse, getEventResponse } from '../../api';
 import { useTheme } from '../../contexts/ThemeContext';
 import DashboardHeader from '../../components/DashboardHeader';
+import { toast } from '../../components/common/feedback';
 
 const EventsPage: React.FC = () => {
     const { theme } = useTheme();
@@ -83,9 +84,10 @@ const EventsPage: React.FC = () => {
                 ...prev,
                 [eventId]: { response, responseMessage }
             }));
+            toast.success('Your response has been saved', 'Saved successfully');
         } catch (error) {
             console.error("Failed to submit event response:", error);
-            alert("Failed to submit response. Please try again.");
+            toast.error("Failed to submit response. Please try again.");
         } finally {
             setResponseLoading(null);
         }

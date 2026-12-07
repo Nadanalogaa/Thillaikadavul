@@ -4,6 +4,7 @@ import Modal from '../../Modal';
 import { FormModalShell, Section, Field, FieldGrid, inputClass, selectClass, textareaClass } from '../FormModalShell';
 import { formatRupees } from './feeUi';
 import { isSuperAdmin } from '../../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../common/feedback';
 
 // Admin -> Fees -> Extra bills. One-off bills beyond the monthly fee:
 // costumes, grade-exam fees, events, book materials, uniforms, anything else.
@@ -120,10 +121,10 @@ const ExtraBillsPanel: React.FC = () => {
 
             {creating && (
                 <NewBillForm categories={categories} onClose={() => setCreating(false)}
-                    onCreated={async (msg) => { setCreating(false); setMessage(msg); await load(); }} />
+                    onCreated={async (msg) => { setCreating(false); setMessage(msg); toast.success(msg, 'Saved successfully'); await load(); }} />
             )}
             {openId !== null && (
-                <ChargeDetail id={openId} onClose={() => setOpenId(null)} onChanged={async (msg) => { if (msg) setMessage(msg); await load(); }} />
+                <ChargeDetail id={openId} onClose={() => setOpenId(null)} onChanged={async (msg) => { if (msg) { setMessage(msg); toast.success(msg); } await load(); }} />
             )}
         </div>
     );
@@ -176,7 +177,7 @@ const NewBillForm: React.FC<{ categories: string[]; onClose: () => void; onCreat
         if (!title.trim()) { setError('Give the bill a title.'); return; }
         if (!(Number(amount) > 0)) { setError('Enter the amount.'); return; }
         if (audType !== 'all' && picked.size === 0) { setError('Choose who the bill is for.'); return; }
-        if (mode === 'assigned' && !window.confirm(`Bill ${title} (${formatRupees(Number(amount))}) to ${audType === 'all' ? 'ALL active students' : 'the chosen students'} now?`)) return;
+        if (mode === 'assigned' && !(await confirmDialog({ title: 'Send this bill now?', message: `Bill ${title} (${formatRupees(Number(amount))}) to ${audType === 'all' ? 'ALL active students' : 'the chosen students'} now?`, confirmText: 'Bill now' }))) return;
         setSaving(true); setError(null);
         try {
             const d = await post('/api/fee-charges', {
@@ -189,6 +190,7 @@ const NewBillForm: React.FC<{ categories: string[]; onClose: () => void; onCreat
                 : `${title} is open for ordering by ${d.students} student${d.students === 1 ? '' : 's'}' families.`);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not create the bill.');
+            toastError(err, 'Could not create the bill.');
             setSaving(false);
         }
     };
@@ -290,13 +292,13 @@ const ChargeDetail: React.FC<{ id: number; onClose: () => void; onChanged: (msg?
 
     const close = async () => {
         if (!data) return;
-        if (!window.confirm(`Close "${data.charge.title}"? Unpaid bills from it are withdrawn and families can no longer order it. Paid bills stay.`)) return;
+        if (!(await confirmDialog({ title: `Close "${data.charge.title}"?`, message: 'Unpaid bills from it are withdrawn and families can no longer order it. Paid bills stay.', confirmText: 'Close bill', danger: true }))) return;
         setBusy(true);
         try {
             const d = await post(`/api/fee-charges/${id}/close`);
             onChanged(`${data.charge.title} closed — ${d.withdrawn} unpaid bill${d.withdrawn === 1 ? '' : 's'} withdrawn.`);
             await load();
-        } catch (e) { setError(e instanceof Error ? e.message : 'Could not close.'); }
+        } catch (e) { setError(e instanceof Error ? e.message : 'Could not close.'); toastError(e, 'Could not close.'); }
         finally { setBusy(false); }
     };
 

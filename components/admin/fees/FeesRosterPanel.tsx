@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import type { Batch, Course, FeeRoster, FeeRosterBill, FeeRosterRow, FeeRosterStatus } from '../../../types';
 import { generateMonthlyInvoicesApi, getBatches, getCourses, getFeesRoster, removeInvoiceAdjustment, sendInvoiceReminders } from '../../../api';
 import AdjustBillModal from './AdjustBillModal';
+import { toast, confirmDialog } from '../../common/feedback';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { EyeToggle, HiddenAmount } from '../HiddenAmount';
 import CollectCashModal from './CollectCashModal';
@@ -76,6 +77,8 @@ const FeesRosterPanel: React.FC = () => {
     const [selected, setSelected] = useState<Set<number>>(new Set());
     const [generating, setGenerating] = useState(false);
     const [notice, setNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+    // Every outcome shown in the banner also pops up as a toast.
+    useEffect(() => { if (notice) (notice.kind === 'success' ? toast.success : toast.error)(notice.text); }, [notice]);
     const [creatingFor, setCreatingFor] = useState<number | null>(null);
     const [recordFor, setRecordFor] = useState<{ student_id: number; name: string } | null>(null);
     const [recordMethod, setRecordMethod] = useState<'Cash' | 'UPI'>('Cash');
@@ -175,7 +178,7 @@ const FeesRosterPanel: React.FC = () => {
     };
 
     const doGenerate = async () => {
-        if (!window.confirm(`Generate this month's bills for all students? Students who already have a bill for this month are skipped.`)) return;
+        if (!(await confirmDialog({ title: "Generate this month's bills?", message: 'Bills will be created for all students. Students who already have a bill for this month are skipped.', confirmText: 'Generate bills' }))) return;
         setGenerating(true);
         setNotice(null);
         try {
@@ -197,11 +200,13 @@ const FeesRosterPanel: React.FC = () => {
     const doSendReminders = async () => {
         const ids = selectedRows.flatMap(r => unpaidBills(r).map(b => b.id));
         if (ids.length === 0) return;
+        if (!(await confirmDialog({ title: 'Send fee reminders?', message: `Reminders will be sent for ${plural(selectedRows.length, 'student', 'students')} with unpaid bills.`, confirmText: 'Send reminders' }))) return;
         setSending(true);
         setNotice(null);
         try {
             const r = await sendInvoiceReminders(ids);
             setReminders(Array.isArray(r?.reminders) ? r.reminders : Array.isArray(r) ? r : []);
+            toast.success('Reminders sent.');
             setSelected(new Set());
         } catch (e) {
             setNotice({ kind: 'error', text: e instanceof Error ? e.message : 'Could not send reminders.' });
@@ -610,8 +615,8 @@ const FeesRosterPanel: React.FC = () => {
                                                                         {bill.status !== 'paid' && !!bill.adjustment_amount && isSuperAdmin() && (
                                                                             <button type="button"
                                                                                 onClick={async () => {
-                                                                                    if (!window.confirm('Remove this adjustment? The bill goes back to the full amount.')) return;
-                                                                                    try { await removeInvoiceAdjustment(bill.id); await load(); }
+                                                                                    if (!(await confirmDialog({ title: 'Remove adjustment?', message: `${row.name}'s bill goes back to the full amount.`, confirmText: 'Remove', danger: true }))) return;
+                                                                                    try { await removeInvoiceAdjustment(bill.id); setNotice({ kind: 'success', text: 'Adjustment removed. The bill is back to the full amount.' }); await load(); }
                                                                                     catch (e) { setNotice({ kind: 'error', text: e instanceof Error ? e.message : 'Could not remove.' }); }
                                                                                 }}
                                                                                 className="text-xs font-semibold text-red-600 hover:underline">Remove adjustment</button>

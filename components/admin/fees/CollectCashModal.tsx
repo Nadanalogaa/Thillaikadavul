@@ -4,6 +4,7 @@ import type { CollectCashResult, FamilyDue } from '../../../types';
 import { collectCash, getFamilyDue, recordUpiPayment } from '../../../api';
 import { useTheme } from '../../../contexts/ThemeContext';
 import { FeeModal, formatDateTime, formatRupees } from './feeUi';
+import { toast, toastError } from '../../common/feedback';
 
 interface CollectCashModalProps {
     /** Student whose family's unpaid bills are collected; null keeps the modal closed. */
@@ -75,8 +76,10 @@ const CollectCashModal: React.FC<CollectCashModalProps> = ({ student, onClose, o
             setResult(upi
                 ? await recordUpiPayment(Array.from(checked), shot, utr)
                 : await collectCash(Array.from(checked)));
+            toast.success(upi ? 'UPI payment recorded.' : 'Cash payment recorded.', 'Saved successfully');
         } catch (e) {
             setSubmitError(e instanceof Error ? e.message : upi ? 'Could not record the UPI payment.' : 'Could not record the cash payment.');
+            toastError(e, upi ? 'Could not record the UPI payment.' : 'Could not record the cash payment.');
         } finally {
             setSubmitting(false);
         }

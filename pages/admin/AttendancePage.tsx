@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from '../../contexts/ThemeContext';
 import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
+import { toast, toastError, promptDialog } from '../../components/common/feedback';
 import {
     getAttendanceClasses, getAttendanceRoster, markAttendance, cancelClass,
     getMakeups, getAttendanceReport, getBatches,
@@ -130,24 +131,33 @@ const AttendancePage: React.FC<{ teacher?: boolean }> = ({ teacher = false }) =>
             );
             setRoster(null);
             setClasses(await getAttendanceClasses(date, !teacher));
-            alert(result.notified ? `Attendance saved. ${result.notified} parent(s) notified.` : 'Attendance saved.');
+            toast.success(result.notified ? `Attendance saved successfully. ${result.notified} parent(s) notified.` : 'Attendance saved successfully');
         } catch (e) {
-            alert(e instanceof Error ? e.message : 'Could not save attendance');
+            toastError(e, 'Could not save attendance');
         } finally {
             setSaving(false);
         }
     };
 
     const cancel = async (batchId: number, batchName: string) => {
-        const reason = window.prompt(`Cancel "${batchName}" on ${formatDate(date)}?\n\nEvery family is told a make-up is owed.\n\nReason (shown to parents):`, '');
+        const reason = await promptDialog({
+            title: `Cancel ${batchName} on ${formatDate(date)}?`,
+            message: 'Every family in the batch is told the class is cancelled and that a make-up is owed.',
+            label: 'Reason (shown to parents)',
+            placeholder: 'e.g. Teacher unwell',
+            defaultValue: '',
+            multiline: true,
+            confirmText: 'Yes, cancel class',
+        });
         if (reason === null) return;
         try {
             await cancelClass(String(batchId), date, reason);
             setRoster(null);
             setClasses(await getAttendanceClasses(date, !teacher));
             setOpenMakeups(n => n + 1);
+            toast.success(`${batchName} on ${formatDate(date)} cancelled. Families have been told.`);
         } catch (e) {
-            alert(e instanceof Error ? e.message : 'Could not cancel the class');
+            toastError(e, 'Could not cancel the class');
         }
     };
 

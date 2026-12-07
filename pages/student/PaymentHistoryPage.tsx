@@ -8,6 +8,7 @@ import UploadPaymentModal, { type UploadBill } from '../../components/student/Up
 import { useTheme } from '../../contexts/ThemeContext';
 import DashboardHeader from '../../components/DashboardHeader';
 import ReceiptModal from '../../components/admin/fees/ReceiptModal';
+import { toast } from '../../components/common/feedback';
 
 const paidMethodLabel = (method?: string | null): string => {
     const m = String(method || '').toLowerCase();
@@ -397,7 +398,7 @@ const PaymentHistoryPage: React.FC = () => {
                                                                 const { payInvoiceOnline } = await import('../../api');
                                                                 const r = await payInvoiceOnline(invoice.id);
                                                                 if (r.ok) window.location.reload();
-                                                                else if (r.message && r.message !== 'Payment cancelled.') alert(r.message);
+                                                                else if (r.message && r.message !== 'Payment cancelled.') toast.error(r.message);
                                                             }}
                                                             className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold"
                                                         >

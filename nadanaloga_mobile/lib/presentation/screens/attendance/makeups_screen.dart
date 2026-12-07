@@ -8,6 +8,7 @@ import '../../../data/models/makeup_model.dart';
 import '../../../di/injection_container.dart';
 import '../../bloc/auth/auth_bloc.dart';
 import '../../bloc/auth/auth_state.dart';
+import '../../widgets/app_message.dart';
 import '../admin/insights/dashboard_widgets.dart';
 
 /// Owed is amber, scheduled indigo, done green (as on the website).
@@ -105,10 +106,7 @@ class _MakeupsScreenState extends State<MakeupsScreen> {
       : fallback;
 
   void _snack(String text, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(text),
-      backgroundColor: error ? AppColors.error : null,
-    ));
+    error ? AppMessage.error(context, text) : AppMessage.success(context, text);
   }
 
   /// Runs one action; on success reloads and shows [done], else the
@@ -140,6 +138,14 @@ class _MakeupsScreenState extends State<MakeupsScreen> {
       builder: (_) => _ScheduleSheet(row: r),
     );
     if (picked == null || !mounted) return;
+    if (r.isScheduled) {
+      final go = await AppMessage.confirm(context,
+          title: 'Move make-up?',
+          message: 'Save the new date for the "${r.batchName}" make-up? '
+              'Families, the teacher and admins will be told.',
+          confirmLabel: 'Save');
+      if (!go || !mounted) return;
+    }
     await _run(
       r,
       () => sl<ApiClient>().scheduleMakeup(r.id, picked.dateIso,

@@ -10,6 +10,7 @@ import '../../../bloc/fee/fee_bloc.dart';
 import '../../../bloc/fee/fee_event.dart';
 import '../../../bloc/fee/fee_state.dart';
 import '../../../widgets/empty_state_widget.dart';
+import '../../../widgets/app_message.dart';
 
 class PendingFeesDrilldownScreen extends StatefulWidget {
   const PendingFeesDrilldownScreen({super.key});
@@ -606,18 +607,11 @@ class _QuickPaymentSheetState extends State<_QuickPaymentSheet> {
       listener: (context, state) {
         if (state is FeeOperationSuccess) {
           widget.onPaymentRecorded();
+          AppMessage.success(context, 'Payment recorded for ${widget.invoice.studentName}');
           Navigator.pop(context);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('Payment recorded for ${widget.invoice.studentName}'),
-              backgroundColor: AppColors.success,
-            ),
-          );
         } else if (state is FeeError) {
           setState(() => _isLoading = false);
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(state.message), backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Container(

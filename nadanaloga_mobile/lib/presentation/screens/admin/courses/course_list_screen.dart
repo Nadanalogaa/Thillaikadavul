@@ -12,6 +12,7 @@ import '../../../bloc/course/course_state.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../../core/utils/admin_role.dart';
+import '../../../widgets/app_message.dart';
 
 class CourseListScreen extends StatelessWidget {
   const CourseListScreen({super.key});
@@ -41,17 +42,9 @@ class CourseListScreen extends StatelessWidget {
       body: BlocConsumer<CourseBloc, CourseState>(
         listener: (context, state) {
           if (state is CourseOperationSuccess) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(
-                  content: Text(state.message),
-                  backgroundColor: AppColors.success,
-                ));
+            AppMessage.success(context, state.message);
           } else if (state is CourseError) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                  content: Text(state.message),
-                  backgroundColor: AppColors.error),
-            );
+            AppMessage.error(context, state.message);
           }
         },
         builder: (context, state) {

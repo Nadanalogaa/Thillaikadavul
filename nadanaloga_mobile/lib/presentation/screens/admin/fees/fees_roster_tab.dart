@@ -19,6 +19,7 @@ import 'adjust_bill_sheet.dart';
 import 'collect_cash_sheet.dart';
 import 'proof_review_sheet.dart';
 import '../../../../core/utils/admin_role.dart';
+import '../../../widgets/app_message.dart';
 
 Color feeStatusColor(String status) {
   switch (status) {
@@ -154,14 +155,13 @@ class FeesRosterTabState extends State<FeesRosterTab> {
 
   void _snack(String message, {bool error = false, bool success = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(message),
-      backgroundColor: error
-          ? AppColors.error
-          : success
-              ? AppColors.success
-              : null,
-    ));
+    if (error) {
+      AppMessage.error(context, message);
+    } else if (success) {
+      AppMessage.success(context, message);
+    } else {
+      AppMessage.info(context, message);
+    }
   }
 
   void _changeFilters(VoidCallback change) {
@@ -260,7 +260,7 @@ class FeesRosterTabState extends State<FeesRosterTab> {
     try {
       await launchUrl(Uri(scheme: 'tel', path: digits));
     } catch (_) {
-      _snack('Could not open the dialer.');
+      _snack('Could not open the dialer.', error: true);
     }
   }
 
@@ -297,8 +297,7 @@ class FeesRosterTabState extends State<FeesRosterTab> {
     final changed =
         await showAdjustBillSheet(context, bill: bill, studentName: row.name);
     if (!changed || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-        content: Text('Bill adjusted. The family has been told.')));
+    AppMessage.success(context, 'Bill adjusted. The family has been told.');
     reload();
   }
 
@@ -321,14 +320,17 @@ class FeesRosterTabState extends State<FeesRosterTab> {
     if (ok != true || !mounted) return;
     try {
       await sl<ApiClient>().removeInvoiceAdjustment(bill.id);
-      if (mounted) reload();
+      if (!mounted) return;
+      AppMessage.success(context, 'Adjustment removed. The bill is back to the full amount.');
+      reload();
     } on DioException catch (e) {
       if (!mounted) return;
       final d = e.response?.data;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(d is Map && d['message'] != null
+      AppMessage.error(
+          context,
+          d is Map && d['message'] != null
               ? d['message'].toString()
-              : 'Could not remove the adjustment.')));
+              : 'Could not remove the adjustment.');
     }
   }
 
@@ -371,6 +373,15 @@ class FeesRosterTabState extends State<FeesRosterTab> {
         for (final b in r.unpaidBills) b.id,
     ];
     if (ids.isEmpty || _sendingReminders) return;
+    final families = rows.length;
+    if (!await AppMessage.confirm(context,
+        title: 'Send reminders?',
+        message:
+            'Send fee reminders for ${ids.length} unpaid ${ids.length == 1 ? 'bill' : 'bills'} to $families ${families == 1 ? 'family' : 'families'}?',
+        confirmLabel: 'Send')) {
+      return;
+    }
+    if (!mounted) return;
     setState(() => _sendingReminders = true);
     try {
       final r = await _api.sendInvoiceReminders(ids);

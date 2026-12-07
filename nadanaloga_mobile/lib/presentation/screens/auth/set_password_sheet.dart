@@ -4,6 +4,7 @@ import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 
 /// Prompt a user who is still on the academy's default password to set their own.
 ///
@@ -61,7 +62,9 @@ class _SetPasswordSheetState extends State<SetPasswordSheet> {
     try {
       final r = await sl<ApiClient>().setPassword(_passwordController.text);
       if (r.statusCode == 200) {
-        if (mounted) Navigator.pop(context, true);
+        if (!mounted) return;
+        AppMessage.success(context, 'Password saved successfully');
+        Navigator.pop(context, true);
       } else {
         setState(() => _error = r.data?['message'] ?? 'Could not set password.');
       }

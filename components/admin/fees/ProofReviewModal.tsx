@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Modal from '../../Modal';
 import type { FeeRosterRow } from '../../../types';
 import { formatRupees } from './feeUi';
+import { toastError, confirmDialog, promptDialog } from '../../common/feedback';
 
 // One student's payment screenshot(s) waiting to be checked: the picture,
 // the bills it pays, the UTR, and Approve (bill(s) paid, one receipt) or
@@ -24,8 +25,10 @@ const ProofReviewModal: React.FC<{
     const decide = async (status: 'approved' | 'rejected') => {
         let notes: string | null = null;
         if (status === 'rejected') {
-            notes = window.prompt('Why is the screenshot not accepted? The family will see this.', 'Payment not found in the bank account');
+            notes = await promptDialog({ title: 'Reject payment screenshot?', message: 'Why is the screenshot not accepted? The family will see this.', label: 'Reason', defaultValue: 'Payment not found in the bank account', multiline: true, confirmText: 'Reject' });
             if (notes === null) return;
+        } else if (!(await confirmDialog({ title: 'Verify payment?', message: `Mark ${waiting.length === 1 ? 'this bill' : `these ${waiting.length} bills`} paid (${formatRupees(total)}) for ${row.name}? Check the amount reached the bank first.`, confirmText: 'Mark as paid' }))) {
+            return;
         }
         setBusy(true); setError(null);
         const receipts: string[] = [];
@@ -44,6 +47,7 @@ const ProofReviewModal: React.FC<{
                 : `${row.name}: screenshot not accepted. The family has been told why.`);
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Could not save.');
+            toastError(e, 'Could not save.');
             setBusy(false);
         }
     };

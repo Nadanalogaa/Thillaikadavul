@@ -6,6 +6,7 @@ import AdminLayout from '../../components/admin/AdminLayout';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import { displayEmail } from '../../utils/displayEmail';
 import { isSuperAdmin } from '../../utils/adminRole';
+import { toast, toastError, confirmDialog } from '../../components/common/feedback';
 
 const DiscountManagementPage: React.FC = () => {
   const canDelete = isSuperAdmin();
@@ -70,28 +71,32 @@ const DiscountManagementPage: React.FC = () => {
 
   const apply = async () => {
     const pct = Number(percentage);
-    if (!courseId) { setMessage({ type: 'error', text: 'Select a course first.' }); return; }
-    if (!(pct >= 0 && pct <= 100)) { setMessage({ type: 'error', text: 'Enter a percentage between 0 and 100.' }); return; }
-    if (selected.size === 0) { setMessage({ type: 'error', text: 'Select at least one student.' }); return; }
+    if (!courseId) { setMessage({ type: 'error', text: 'Select a course first.' }); toast.warning('Select a course first.'); return; }
+    if (!(pct >= 0 && pct <= 100)) { setMessage({ type: 'error', text: 'Enter a percentage between 0 and 100.' }); toast.warning('Enter a percentage between 0 and 100.'); return; }
+    if (selected.size === 0) { setMessage({ type: 'error', text: 'Select at least one student.' }); toast.warning('Select at least one student.'); return; }
+    if (selected.size > 1 && !(await confirmDialog({ title: 'Apply discount?', message: `Give ${pct}% off ${selectedCourse?.name || 'this course'} to ${selected.size} students?`, confirmText: 'Apply discount', danger: false }))) return;
     setSaving(true); setMessage(null);
     try {
       await Promise.all(Array.from(selected).map(sid =>
         createStudentDiscount({ student_id: Number(sid), discount_type: 'course', course_id: Number(courseId), discount_percentage: pct, reason: reason || undefined })
       ));
       setMessage({ type: 'success', text: `Applied ${pct}% to ${selected.size} student(s).` });
+      toast.success(`Discount of ${pct}% applied to ${selected.size} student(s)`);
       setSelected(new Set()); setPercentage(''); setReason('');
       await loadDiscounts();
     } catch (e) {
       setMessage({ type: 'error', text: e instanceof Error ? e.message : 'Failed to apply discount.' });
+      toastError(e, 'Failed to apply discount.');
     } finally {
       setSaving(false);
     }
   };
 
   const remove = async (id: number) => {
-    if (!window.confirm('Remove this discount?')) return;
-    try { await deleteStudentDiscount(id); await loadDiscounts(); }
-    catch (e) { setMessage({ type: 'error', text: e instanceof Error ? e.message : 'Failed to remove.' }); }
+    const d = discounts.find(x => x.id === id);
+    if (!(await confirmDialog({ title: 'Remove discount?', message: d ? `${studentName(d.student_id)} will no longer get this discount.` : 'This discount will be removed.', confirmText: 'Remove discount', danger: true }))) return;
+    try { await deleteStudentDiscount(id); await loadDiscounts(); toast.success('Discount removed'); }
+    catch (e) { setMessage({ type: 'error', text: e instanceof Error ? e.message : 'Failed to remove.' }); toastError(e, 'Failed to remove.'); }
   };
 
   const allSelected = filteredStudents.length > 0 && filteredStudents.every(s => selected.has(String(s.id)));

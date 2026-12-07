@@ -1,5 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
+import { toast, toastError } from '../common/feedback';
 import Modal from '../Modal';
 import ModalHeader from '../ModalHeader';
 import type { User } from '../../types';
@@ -38,16 +39,19 @@ const SendNotificationModal: React.FC<SendNotificationModalProps> = ({ isOpen, o
     setSuccess(null);
     if (!subject.trim() || !message.trim()) {
       setError('Subject and message cannot be empty.');
+      toast.warning('Subject and message cannot be empty.');
       return;
     }
     setIsLoading(true);
     try {
       await onSend(subject, message);
       setSuccess('Notification sent successfully!');
+      toast.success('Notification sent successfully.');
       setSubject('');
       setMessage('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to send notification.');
+      toastError(err, 'Failed to send notification.');
     } finally {
       setIsLoading(false);
     }

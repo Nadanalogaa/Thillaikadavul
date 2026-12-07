@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Repeat, Sparkles, Users } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import { makeupDay, makeupTime } from './MakeupsPanel';
+import { toast, toastError, confirmDialog } from '../common/feedback';
 
 // Student make-ups, planned per student (not per day):
 //  - one row per student who owes make-ups, with all their missed classes;
@@ -80,13 +81,13 @@ const StudentMakeupPlanner: React.FC<{ onAnyStudent: () => void; refreshKey?: nu
 
     const toggle = (id: number) => setPicked(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
     const cancel = async (m: Arranged) => {
-        if (!window.confirm(`Cancel ${m.student_name}'s make-up in ${m.batch_name} on ${makeupDay(m.makeup_date)}? The missed class goes back to the list.`)) return;
+        if (!(await confirmDialog({ title: 'Cancel make-up?', message: `${m.student_name}'s make-up in ${m.batch_name} on ${makeupDay(m.makeup_date)} will be cancelled. The missed class goes back to the list.`, confirmText: 'Cancel make-up', cancelText: 'Keep', danger: true }))) return;
         setBusy(m.id); setNotice('');
-        try { await api(`/api/student-makeups/${m.id}`, { method: 'DELETE' }); setNotice('Make-up cancelled.'); await load(); }
-        catch (e) { setError(e instanceof Error ? e.message : 'Could not cancel'); }
+        try { await api(`/api/student-makeups/${m.id}`, { method: 'DELETE' }); setNotice('Make-up cancelled.'); toast.success('Make-up cancelled'); await load(); }
+        catch (e) { setError(e instanceof Error ? e.message : 'Could not cancel'); toastError(e, 'Could not cancel'); }
         finally { setBusy(null); }
     };
-    const done = (msg: string) => { setPlan(null); setGroup(null); setPicked(new Set()); setNotice(msg); load(); };
+    const done = (msg: string) => { setPlan(null); setGroup(null); setPicked(new Set()); setNotice(msg); toast.success(msg); load(); };
 
     return (
         <div className="space-y-4">

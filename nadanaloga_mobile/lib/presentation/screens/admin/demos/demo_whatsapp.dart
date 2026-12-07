@@ -5,6 +5,7 @@ import '../../../../config/theme/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../data/models/demo_booking_model.dart';
 import '../../../../di/injection_container.dart';
+import '../../../widgets/app_message.dart';
 
 // One-tap WhatsApp for demo bookings: the admin's own WhatsApp (the academy
 // number) opens with the message typed in; nothing is sent by the server.
@@ -75,10 +76,7 @@ Future<bool> sendDemoWhatsApp(
   final messenger = ScaffoldMessenger.of(context);
   final number = whatsAppNumber(booking.phone);
   if (number == null) {
-    messenger.showSnackBar(const SnackBar(
-      content: Text('This booking has no usable phone number.'),
-      backgroundColor: AppColors.error,
-    ));
+    AppMessage.error(context, 'This booking has no usable phone number.');
     return false;
   }
   final text = kind == 'confirm' ? confirmMessage(booking) : ackMessage(booking);

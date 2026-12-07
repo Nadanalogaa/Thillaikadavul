@@ -6,6 +6,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/utils/date_display.dart';
 import '../../../data/models/holiday_model.dart';
 import '../../../di/injection_container.dart';
+import '../../widgets/app_message.dart';
 import '../admin/insights/dashboard_widgets.dart';
 
 const Color holidayColor = Color(0xFFDB2777);
@@ -73,10 +74,7 @@ class _HolidaysScreenState extends State<HolidaysScreen> {
   }
 
   void _snack(String text, {bool error = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(text),
-      backgroundColor: error ? AppColors.error : null,
-    ));
+    error ? AppMessage.error(context, text) : AppMessage.success(context, text);
   }
 
   Future<void> _edit([Holiday? h]) async {
@@ -87,7 +85,7 @@ class _HolidaysScreenState extends State<HolidaysScreen> {
       builder: (_) => _HolidaySheet(holiday: h),
     );
     if (saved == true && mounted) {
-      _snack(h == null ? 'Holiday added.' : 'Holiday updated.');
+      _snack(h == null ? 'Holiday added successfully.' : 'Holiday saved successfully.');
       _load();
     }
   }
@@ -379,6 +377,13 @@ class _HolidaySheetState extends State<_HolidaySheet> {
     if (_name.text.trim().isEmpty) {
       setState(() => _error = 'Give the holiday a name.');
       return;
+    }
+    if (widget.holiday != null) {
+      final go = await AppMessage.confirm(context,
+          title: 'Save changes?',
+          message: 'Save changes to "${widget.holiday!.name}"?',
+          confirmLabel: 'Save');
+      if (!go || !mounted) return;
     }
     setState(() {
       _saving = true;

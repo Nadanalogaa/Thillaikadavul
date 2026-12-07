@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { FormModalShell, Section, Field, FieldGrid, PhotoPicker, inputClass, selectClass, textareaClass } from './FormModalShell';
 import { Person, getPerson, updatePerson, dateInput, isPlaceholderEmail, GradeOption, getStudentGrades, listGradeOptions, setStudentGrade } from '../../services/peopleAdminApi';
 import { resetPasswordToDefault } from '../../api';
+import { toast, toastError, confirmDialog } from '../common/feedback';
 import { AdminBatch, listBatches, listCourses, NamedItem, slotLines } from '../../services/batchAdminApi';
 
 // One edit form for students and teachers, same layout for both. It saves
@@ -109,8 +110,13 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
         e.preventDefault();
         if (!person) return;
         if (!String(form.name || '').trim()) { setError('Name is required.'); return; }
-        if (removedCourses.length && !window.confirm(
-            `Remove ${removedCourses.join(', ')} for ${person.name}?\n\nTheir grade and batch place for it are removed and it is not billed from next month. Bills already issued stay.`)) return;
+        const ok = removedCourses.length
+            ? await confirmDialog({
+                title: `Remove ${removedCourses.join(', ')}?`,
+                message: `${person.name}'s grade and batch place for ${removedCourses.length === 1 ? 'it' : 'them'} are removed and ${removedCourses.length === 1 ? 'it is' : 'they are'} not billed from next month. Bills already issued stay. Your other changes are saved too.`,
+                confirmText: 'Remove and save', danger: true })
+            : await confirmDialog({ title: `Save changes to ${person.name}?`, confirmText: 'Save changes', danger: false });
+        if (!ok) return;
         setSaving(true); setError(null);
         const fields: Partial<Person> = { ...form };
         // A child's login address is a stand-in; it is not edited here.
@@ -132,9 +138,11 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
                     if (pick && pick !== savedGrades[c.id]) await setStudentGrade(person.id, c.id, pick);
                 }
             }
+            toast.success(`${person.name}'s details were updated.`, 'Saved successfully');
             onSaved(saved);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Could not save.');
+            toastError(err, 'Could not save.');
         } finally {
             setSaving(false);
         }
@@ -312,10 +320,10 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
                     </span>
                     <button type="button" disabled={resetting}
                         onClick={async () => {
-                            if (!window.confirm(`Reset ${person.name}'s family sign-in to the default password?`)) return;
+                            if (!(await confirmDialog({ title: 'Reset password?', message: `${person.name}'s family sign-in goes back to the default password (nadanaloga123).`, confirmText: 'Reset password' }))) return;
                             setResetting(true); setError(null);
-                            try { const r = await resetPasswordToDefault(person.id); setResetMsg(`Done. ${r.accounts} login${r.accounts === 1 ? '' : 's'} on this phone number now use nadanaloga123.`); }
-                            catch (e) { setError(e instanceof Error ? e.message : 'Could not reset.'); }
+                            try { const r = await resetPasswordToDefault(person.id); setResetMsg(`Done. ${r.accounts} login${r.accounts === 1 ? '' : 's'} on this phone number now use nadanaloga123.`); toast.success(`${r.accounts} login${r.accounts === 1 ? '' : 's'} on this phone number now use nadanaloga123.`, 'Password reset'); }
+                            catch (e) { setError(e instanceof Error ? e.message : 'Could not reset.'); toastError(e, 'Could not reset.'); }
                             finally { setResetting(false); }
                         }}
                         className="rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50 dark:bg-gray-800 dark:text-amber-200">

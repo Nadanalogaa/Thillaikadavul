@@ -8,6 +8,7 @@ import '../../../../core/network/api_client.dart';
 import '../../../../core/utils/upi_qr_generator.dart';
 import '../../../../data/models/invoice_model.dart';
 import '../../../../di/injection_container.dart';
+import '../../../widgets/app_message.dart';
 
 class UpiQrDisplayScreen extends StatefulWidget {
   final int invoiceId;
@@ -147,9 +148,7 @@ class _UpiQrDisplayScreenState extends State<UpiQrDisplayScreen> {
           OutlinedButton.icon(
             onPressed: () {
               Clipboard.setData(ClipboardData(text: _academyUpiId));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('UPI ID copied to clipboard')),
-              );
+              AppMessage.info(context, 'UPI ID copied to clipboard');
             },
             icon: const Icon(Icons.copy),
             label: const Text('Copy UPI ID'),

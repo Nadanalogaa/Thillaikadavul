@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../config/theme/app_colors.dart';
 import '../../../../config/theme/app_text_styles.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../data/models/invoice_model.dart';
@@ -10,6 +9,7 @@ import '../../../../di/injection_container.dart';
 import '../../../bloc/fee/fee_bloc.dart';
 import '../../../bloc/fee/fee_event.dart';
 import '../../../bloc/fee/fee_state.dart';
+import '../../../widgets/app_message.dart';
 
 class RecordPaymentScreen extends StatefulWidget {
   final int invoiceId;
@@ -94,15 +94,10 @@ class _RecordPaymentScreenState extends State<RecordPaymentScreen> {
     return BlocListener<FeeBloc, FeeState>(
       listener: (context, state) {
         if (state is FeeOperationSuccess) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(state.message)));
+          AppMessage.success(context, state.message);
           context.pop();
         } else if (state is FeeError) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-                content: Text(state.message),
-                backgroundColor: AppColors.error),
-          );
+          AppMessage.error(context, state.message);
         }
       },
       child: Scaffold(
