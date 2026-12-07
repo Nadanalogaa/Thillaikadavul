@@ -5,7 +5,6 @@ import 'package:go_router/go_router.dart';
 import '../auth/set_password_sheet.dart';
 import '../home/home_dashboard.dart';
 import '../../../config/theme/app_colors.dart';
-import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
 import '../../../data/models/batch_model.dart';
 import '../../../data/models/course_model.dart';
@@ -27,6 +26,7 @@ import 'student_change_password_screen.dart';
 import '../attendance/student_attendance_screen.dart';
 import '../holidays/holidays_screen.dart';
 import '../leave/leave_screen.dart';
+import '../../widgets/more_menu.dart';
 
 /// Home for a household login (students, parents, and a teacher who also has
 /// children or learns). Four tabs; the whole family is shown together, so
@@ -146,7 +146,9 @@ class _StudentShellScreenState extends State<StudentShellScreen> {
             widget.student?.id ??
             (householdStudents.isNotEmpty
                 ? householdStudents.first.id
-                : (legacyChildren.isNotEmpty ? legacyChildren.first.id : user?.id));
+                : (legacyChildren.isNotEmpty
+                    ? legacyChildren.first.id
+                    : user?.id));
         final primaryCourses = widget.student?.courses ??
             (householdStudents.isNotEmpty
                 ? householdStudents.first.courses
@@ -237,8 +239,10 @@ class _StudentShellScreenState extends State<StudentShellScreen> {
 class _StudentMoreMenuScreen extends StatelessWidget {
   final dynamic user;
   final int? studentId;
+
   /// Every student behind this login, so Attendance can ask which child.
   final List<ProfileModel> students;
+
   /// Each student's batches, for More → Batches.
   final List<BatchSection> batchSections;
   final String? Function(int?) courseNameOf;
@@ -259,7 +263,8 @@ class _StudentMoreMenuScreen extends StatelessWidget {
   Future<void> _openAttendance(BuildContext context) async {
     void open(int id, String name) => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => StudentAttendanceScreen(studentId: id, studentName: name),
+            builder: (_) =>
+                StudentAttendanceScreen(studentId: id, studentName: name),
           ),
         );
 
@@ -280,12 +285,14 @@ class _StudentMoreMenuScreen extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text('Whose attendance?',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                    style:
+                        TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
               ),
             ),
             for (final p in students)
               ListTile(
-                leading: CircleAvatar(child: Text(p.name.isNotEmpty ? p.name[0] : '?')),
+                leading: CircleAvatar(
+                    child: Text(p.name.isNotEmpty ? p.name[0] : '?')),
                 title: Text(p.name),
                 subtitle: p.courses.isEmpty ? null : Text(p.courses.join(', ')),
                 onTap: () => Navigator.pop(sheetContext, p),
@@ -298,175 +305,119 @@ class _StudentMoreMenuScreen extends StatelessWidget {
     if (chosen != null && context.mounted) open(chosen.id, chosen.name);
   }
 
+  void _push(BuildContext context, Widget screen) =>
+      Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen));
+
   @override
   Widget build(BuildContext context) {
-    // Every web menu that isn't a bottom tab, in the same order as the web
-    // sidebar, so both surfaces offer the same things in the same place.
-    final menuItems = <_MenuItem>[
-      _MenuItem(
-        icon: Icons.people_outline,
-        title: 'Students Profile',
-        subtitle: 'Everyone in your family',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const StudentsProfileScreen()),
-        ),
-      ),
-      _MenuItem(
-        icon: Icons.quiz_outlined,
-        title: 'Grade Exams',
-        subtitle: 'Exams and syllabus',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(
-              builder: (_) => GradeExamsListScreen(studentId: studentId)),
-        ),
-      ),
-      _MenuItem(
-        icon: Icons.auto_stories_outlined,
-        title: 'Book Materials',
-        subtitle: 'Study materials',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(
-              builder: (_) => BookMaterialsListScreen(studentId: studentId)),
-        ),
-      ),
-      if (studentId != null)
-        _MenuItem(
-          icon: Icons.fact_check_outlined,
-          title: 'Attendance',
-          subtitle: students.length > 1
-              ? 'Classes attended and missed, per child'
-              : 'Classes attended and missed',
-          onTap: () => _openAttendance(context),
-        ),
-      _MenuItem(
-        icon: Icons.event_busy_outlined,
-        title: 'Leave',
-        subtitle: 'Ask for leave and see what was decided',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(
-              builder: (_) => const LeaveScreen(mode: LeaveMode.family)),
-        ),
-      ),
-      _MenuItem(
-        icon: Icons.beach_access_outlined,
-        title: 'Holidays',
-        subtitle: 'Days the academy is closed',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const HolidaysScreen()),
-        ),
-      ),
-      _MenuItem(
-        icon: Icons.event_outlined,
-        title: 'Events',
-        subtitle: 'Upcoming events',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const EventsListScreen()),
-        ),
-      ),
-      _MenuItem(
-        icon: Icons.campaign_outlined,
-        title: 'Notice',
-        subtitle: 'Announcements',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const NoticesListScreen()),
-        ),
-      ),
-      _MenuItem(
-        icon: Icons.group_work_outlined,
-        title: 'Batches',
-        subtitle: 'Your batches and schedule',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => StudentBatchesScreen(
-              sections: batchSections,
-              courseNameOf: courseNameOf,
-              isLoading: isLoading,
-              onRefresh: onRefresh,
+    final learnsSelf = students.length == 1 && students.first.id == user?.id;
+    return MoreMenu(
+      name: user?.name ?? 'Your family',
+      roleLabel: learnsSelf ? 'Student' : 'Family',
+      detail:
+          students.length > 1 ? '${students.length} students' : user?.userId,
+      accent: AppColors.studentAccent,
+      onLogout: () => context.read<AuthBloc>().add(AuthLogoutRequested()),
+      sections: [
+        MoreSection('Classes', [
+          if (studentId != null)
+            MoreItem(
+              icon: Icons.fact_check_outlined,
+              title: 'Attendance',
+              subtitle: students.length > 1
+                  ? 'Classes attended and missed, per child'
+                  : 'Classes attended and missed',
+              onTap: () => _openAttendance(context),
+            ),
+          MoreItem(
+            icon: Icons.event_busy_outlined,
+            title: 'Leave',
+            subtitle: 'Ask for leave and see what was decided',
+            onTap: () =>
+                _push(context, const LeaveScreen(mode: LeaveMode.family)),
+          ),
+          MoreItem(
+            icon: Icons.group_work_outlined,
+            title: 'Batches',
+            subtitle: 'Batches, days and timings',
+            onTap: () => _push(
+              context,
+              StudentBatchesScreen(
+                sections: batchSections,
+                courseNameOf: courseNameOf,
+                isLoading: isLoading,
+                onRefresh: onRefresh,
+              ),
             ),
           ),
-        ),
-      ),
-      _MenuItem(
-        icon: Icons.person_outline,
-        title: 'Profile',
-        subtitle: 'Your account details',
-        onTap: () => Navigator.of(context).push(
-          MaterialPageRoute(builder: (_) => const StudentProfileScreen()),
-        ),
-      ),
-      _MenuItem(
-        icon: Icons.notifications_outlined,
-        title: 'Notifications',
-        subtitle: 'View all announcements',
-        onTap: () => context.push('/student/notifications'),
-      ),
-      _MenuItem(
-        icon: Icons.lock_reset,
-        title: 'Change Password',
-        subtitle: 'Update your password',
-        onTap: () {
-          final id = user?.id;
-          if (id == null) return;
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => StudentChangePasswordScreen(userId: id),
-            ),
-          );
-        },
-      ),
-      _MenuItem(
-        icon: Icons.logout,
-        title: 'Log out',
-        subtitle: 'Sign out of your account',
-        onTap: () => context.read<AuthBloc>().add(AuthLogoutRequested()),
-      ),
-    ];
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('More'),
-        backgroundColor: AppColors.studentAccent,
-      ),
-      body: ListView.separated(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: menuItems.length,
-        separatorBuilder: (_, __) =>
-            const Divider(height: 1, indent: 72, endIndent: 16),
-        itemBuilder: (context, index) {
-          final item = menuItems[index];
-          final isLogout = item.title == 'Log out';
-          final color = isLogout ? AppColors.error : AppColors.studentAccent;
-          return ListTile(
-            leading: CircleAvatar(
-              backgroundColor: color.withValues(alpha: 0.12),
-              child: Icon(item.icon, color: color),
-            ),
-            title: Text(item.title, style: AppTextStyles.labelLarge),
-            subtitle: Text(item.subtitle,
-                style: AppTextStyles.caption
-                    .copyWith(color: AppColors.textSecondary)),
-            trailing: isLogout
-                ? null
-                : const Icon(Icons.chevron_right, color: AppColors.textSecondary),
-            onTap: item.onTap,
-          );
-        },
-      ),
+          MoreItem(
+            icon: Icons.beach_access_outlined,
+            title: 'Holidays',
+            subtitle: 'Days the academy is closed',
+            onTap: () => _push(context, const HolidaysScreen()),
+          ),
+        ]),
+        MoreSection('Learning', [
+          MoreItem(
+            icon: Icons.quiz_outlined,
+            title: 'Grade exams',
+            subtitle: 'Exams and syllabus',
+            onTap: () =>
+                _push(context, GradeExamsListScreen(studentId: studentId)),
+          ),
+          MoreItem(
+            icon: Icons.auto_stories_outlined,
+            title: 'Book materials',
+            subtitle: 'Study materials',
+            onTap: () =>
+                _push(context, BookMaterialsListScreen(studentId: studentId)),
+          ),
+        ]),
+        MoreSection('News', [
+          MoreItem(
+            icon: Icons.notifications_outlined,
+            title: 'Notifications',
+            subtitle: 'Messages from the academy',
+            onTap: () => context.push('/student/notifications'),
+          ),
+          MoreItem(
+            icon: Icons.campaign_outlined,
+            title: 'Notices',
+            subtitle: 'Announcements',
+            onTap: () => _push(context, const NoticesListScreen()),
+          ),
+          MoreItem(
+            icon: Icons.event_outlined,
+            title: 'Events',
+            subtitle: 'Upcoming shows and programmes',
+            onTap: () => _push(context, const EventsListScreen()),
+          ),
+        ]),
+        MoreSection('Account', [
+          MoreItem(
+            icon: Icons.people_outline,
+            title: 'Students profile',
+            subtitle: 'Everyone in your family',
+            onTap: () => _push(context, const StudentsProfileScreen()),
+          ),
+          MoreItem(
+            icon: Icons.person_outline,
+            title: 'My profile',
+            subtitle: 'Your account details',
+            onTap: () => _push(context, const StudentProfileScreen()),
+          ),
+          MoreItem(
+            icon: Icons.lock_reset,
+            title: 'Change password',
+            subtitle: 'Update your password',
+            onTap: () {
+              final id = user?.id;
+              if (id == null) return;
+              _push(context, StudentChangePasswordScreen(userId: id));
+            },
+          ),
+        ]),
+      ],
     );
   }
 }
-
-class _MenuItem {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  const _MenuItem({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-}
-

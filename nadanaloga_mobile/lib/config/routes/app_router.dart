@@ -83,7 +83,7 @@ import '../../presentation/screens/admin/insights/low_attendance_screen.dart';
 import '../../presentation/screens/admin/insights/more_insight_screens.dart';
 import '../../presentation/screens/admin/insights/not_in_batch_screen.dart';
 import '../../presentation/screens/admin/insights/pending_fees_insight_screen.dart';
-import '../../presentation/screens/teacher/teacher_dashboard_screen.dart';
+import '../../presentation/screens/teacher/teacher_shell_screen.dart';
 import '../../presentation/screens/student/student_shell_screen.dart';
 import '../../presentation/screens/student/student_payment_proof_screen.dart';
 import '../../presentation/screens/parent/parent_dashboard_screen.dart';
@@ -649,7 +649,7 @@ class AppRouter {
         ),
         GoRoute(
           path: '/teacher',
-          builder: (context, state) => const TeacherDashboardScreen(),
+          builder: (context, state) => const TeacherShellScreen(),
           routes: [
             GoRoute(
               path: 'notifications',
