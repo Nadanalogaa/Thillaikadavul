@@ -69,6 +69,7 @@ const AnimatedFooter: React.FC = () => {
         { text: 'Head Office Branch:', isHeader: true },
         { icon: <MapPin className="w-4 h-4" />, text: 'Plot no3, VIT Serasa Ave,\nbeside VIT College Ponmar,\nChennai 600127', multiline: true },
         { icon: <Mail className="w-4 h-4" />, text: 'nadanaloga2026@gmail.com' },
+        { icon: <Mail className="w-4 h-4" />, text: 'admin@nadanaloga.com' },
         { icon: <Phone className="w-4 h-4" />, text: '+91 95668 66588', isPhone: true },
         { icon: <Phone className="w-4 h-4" />, text: '+91 90929 08888', isPhone: true },
         { text: 'Branches:', isHeader: true },

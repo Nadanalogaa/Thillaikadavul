@@ -189,7 +189,7 @@ const Header: React.FC<HeaderProps> = ({ currentUser, onLogout, onLoginClick }) 
       <div className="w-full px-4 sm:px-6 py-1.5 sm:py-2">
         <div className="flex items-center justify-between w-full">
           {/* Logo, Theme Toggle */}
-          <div className="flex items-center gap-3 sm:gap-4 mr-auto">
+          <div className="flex shrink-0 items-center gap-3 sm:gap-4 mr-auto">
             <NavLink to="/" className="flex items-center hover:scale-105 transition-transform duration-300">
               <img
                 src="/danceImages/Nadanaloga.png"
@@ -204,8 +204,8 @@ const Header: React.FC<HeaderProps> = ({ currentUser, onLogout, onLoginClick }) 
           <div className="hidden lg:flex items-center space-x-4">
             {/* Contact Information */}
             <div className="flex items-center space-x-4 mr-2 text-xs">
-              {/* Phone Numbers */}
-              <div className="flex items-center space-x-3">
+              {/* Phone Numbers (wide screens; the mobile menu and contact page carry them too) */}
+              <div className="hidden xl:flex items-center space-x-3">
                 <div className="flex items-center space-x-1">
                   <a
                     href="https://wa.me/919566866588"
@@ -222,7 +222,7 @@ const Header: React.FC<HeaderProps> = ({ currentUser, onLogout, onLoginClick }) 
                     title="Call +91 95668 66588"
                   >
                     <Phone className="w-3 h-3" />
-                    <span className="font-medium">+91 95668 66588</span>
+                    <span className="font-medium whitespace-nowrap">+91 95668 66588</span>
                   </a>
                 </div>
 
@@ -242,12 +242,13 @@ const Header: React.FC<HeaderProps> = ({ currentUser, onLogout, onLoginClick }) 
                     title="Call +91 90929 08888"
                   >
                     <Phone className="w-3 h-3" />
-                    <span className="font-medium">+91 90929 08888</span>
+                    <span className="font-medium whitespace-nowrap">+91 90929 08888</span>
                   </a>
                 </div>
               </div>
 
-              {/* Email */}
+              {/* Emails, one above the other */}
+              <div className="flex flex-col leading-tight">
               <a
                 href="mailto:nadanaloga2026@gmail.com"
                 className={`${theme === 'dark' ? 'text-gray-300 hover:text-indigo-400' : 'text-gray-700 hover:text-indigo-600'} transition-colors flex items-center space-x-1`}
@@ -256,6 +257,15 @@ const Header: React.FC<HeaderProps> = ({ currentUser, onLogout, onLoginClick }) 
                 <Mail className="w-3 h-3" />
                 <span className="font-medium">nadanaloga2026@gmail.com</span>
               </a>
+              <a
+                href="mailto:admin@nadanaloga.com"
+                className={`${theme === 'dark' ? 'text-gray-300 hover:text-indigo-400' : 'text-gray-700 hover:text-indigo-600'} transition-colors flex items-center space-x-1`}
+                title="Email us"
+              >
+                <Mail className="w-3 h-3" />
+                <span className="font-medium">admin@nadanaloga.com</span>
+              </a>
+              </div>
             </div>
 
             {/* Divider */}
@@ -640,6 +650,13 @@ const Header: React.FC<HeaderProps> = ({ currentUser, onLogout, onLoginClick }) 
                 >
                   <Mail className="w-3.5 h-3.5" />
                   <span>nadanaloga2026@gmail.com</span>
+                </a>
+                <a
+                  href="mailto:admin@nadanaloga.com"
+                  className={`${theme === 'dark' ? 'text-gray-300' : 'text-gray-700'} flex items-center space-x-2 py-1.5 px-2 text-xs`}
+                >
+                  <Mail className="w-3.5 h-3.5" />
+                  <span>admin@nadanaloga.com</span>
                 </a>
               </div>
             </div>
