@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../config/theme/app_colors.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../di/injection_container.dart';
+import 'owner_dues_screen.dart';
 
 /// The owners' home: money, students and teachers at a glance, any month
 /// compared with any other, and twelve-month charts. Everything else is under
@@ -830,6 +831,10 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         .join(' · ');
   }
 
+  void _openDues(String? month) => Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) =>
+          OwnerDuesScreen(dues: _dues, show: _show, initialMonth: month)));
+
   Widget _body(_Period p, _Period? cp) {
     final m = _statsFor(p);
     final c = cp == null ? null : _statsFor(cp);
@@ -1046,6 +1051,8 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
       ),
       _card(
         title: 'Outstanding, all months',
+        action: TextButton(
+            onPressed: () => _openDues(null), child: const Text('See who')),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _money(_d(_dues['outstanding']), size: 26),
           const SizedBox(height: 2),
@@ -1064,6 +1071,27 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
               _money(_d(_dues['overdue']), size: 14, color: AppColors.error),
             ]),
           ),
+          // By month: tap one to see who hasn't paid it.
+          for (final x
+              in ((_dues['by_month'] as List?) ?? []).whereType<Map>().take(4))
+            InkWell(
+              onTap: () => _openDues('${x['period']}'),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                child: Row(children: [
+                  Expanded(
+                    child: Text(
+                        '${x['period']} · ${_i(x['students'])} students',
+                        style: const TextStyle(fontSize: 13)),
+                  ),
+                  _money(_d(x['amount']),
+                      size: 13,
+                      color: _d(x['overdue']) > 0 ? AppColors.error : null),
+                  const Icon(Icons.chevron_right,
+                      size: 18, color: AppColors.textSecondary),
+                ]),
+              ),
+            ),
         ]),
       ),
       _card(

@@ -5,6 +5,7 @@ import {
     Receipt, TrendingUp, UserMinus, UserPlus, Users, Wallet,
 } from 'lucide-react';
 import { EyeToggle, HiddenAmount } from './HiddenAmount';
+import OwnerDuesDrilldown, { OwnerDues } from './OwnerDues';
 
 // The owners' home: money, students and teachers at a glance, any month
 // compared with any other, and twelve-month charts. Everything else is one
@@ -46,7 +47,7 @@ const teacherFor = (t: OwnerTeacher, keys: string[]) => {
     const present = rows.reduce((a, x) => a + x.present, 0); const total = rows.reduce((a, x) => a + x.total, 0);
     return { classes, attendance: total ? Math.round((present / total) * 100) : null };
 };
-interface OwnerData { months: OwnerMonth[]; teachers: OwnerTeacher[]; courses: { name: string; students: number }[]; dues: { outstanding: number; students: number; overdue: number } }
+interface OwnerData { months: OwnerMonth[]; teachers: OwnerTeacher[]; courses: { name: string; students: number }[]; dues: OwnerDues }
 
 const inr = (n: number) => `₹${Math.round(n || 0).toLocaleString('en-IN')}`;
 const shortInr = (n: number) => {
@@ -103,6 +104,8 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
     const [selId, setSelId] = useState('');
     const [compareOn, setCompareOn] = useState(false);
     const [cmpId, setCmpId] = useState('');
+    // The "who hasn't paid" drill-down: undefined = closed, '' = all months.
+    const [duesOpen, setDuesOpen] = useState<string | undefined>(undefined);
 
     useEffect(() => {
         fetch('/api/owner/overview', { credentials: 'include' })
@@ -327,10 +330,23 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
 
                             <div className="space-y-5">
                                 {/* Dues */}
-                                <Card title="Outstanding, all months">
-                                    <p className="text-3xl font-bold text-gray-900 dark:text-white">{money(data.dues.outstanding)}</p>
-                                    <p className="mt-1 text-sm text-gray-500">from {data.dues.students} students</p>
-                                    <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">Overdue: {money(data.dues.overdue)}</p>
+                                <Card title="Outstanding, all months" action={<button type="button" onClick={() => setDuesOpen('')} className="text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-300">See who →</button>}>
+                                    <button type="button" onClick={() => setDuesOpen('')} className="block w-full text-left">
+                                        <p className="text-3xl font-bold text-gray-900 dark:text-white">{money(data.dues.outstanding)}</p>
+                                        <p className="mt-1 text-sm text-gray-500">from {data.dues.students} students</p>
+                                        <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">Overdue: {money(data.dues.overdue)}</p>
+                                    </button>
+                                    {(data.dues.by_month || []).length > 0 && (
+                                        <div className="mt-3 divide-y divide-gray-100 dark:divide-gray-700">
+                                            {(data.dues.by_month || []).slice(0, 4).map(x => (
+                                                <button key={x.period} type="button" onClick={() => setDuesOpen(x.period)}
+                                                    className="flex w-full items-center justify-between gap-2 py-2 text-left text-sm hover:text-indigo-700 dark:hover:text-indigo-300">
+                                                    <span className="text-gray-700 dark:text-gray-200">{x.period} <span className="text-xs text-gray-400">· {x.students} students</span></span>
+                                                    <span className={`font-semibold ${x.overdue > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>{money(x.amount)}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
                                 </Card>
                                 {/* Courses */}
                                 <Card title="Students by course">
@@ -366,6 +382,9 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                     </>
                 )}
             </main>
+            {duesOpen !== undefined && data && (
+                <OwnerDuesDrilldown dues={data.dues} show={show} initialMonth={duesOpen || undefined} onClose={() => setDuesOpen(undefined)} />
+            )}
         </div>
     );
 };

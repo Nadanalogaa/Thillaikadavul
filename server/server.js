@@ -3343,6 +3343,36 @@ async function startServer() {
                 LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM invoice_payments WHERE status = 'approved' AND reversed_at IS NULL GROUP BY 1) p ON p.invoice_id = i.id
                 WHERE i.status NOT IN ('paid', 'waived', 'cancelled', 'held')`)).rows[0];
 
+            // The same unpaid bills, for the drill-down: by month and by student.
+            const unpaid = (await pool.query(`
+                SELECT i.student_id, i.billing_period, i.due_date, (i.amount - COALESCE(p.paid, 0))::float AS owed,
+                       COALESCE(u.display_name, u.name) AS name, u.user_id, u.contact_number AS phone, pu.name AS parent_name
+                FROM invoices i
+                LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM invoice_payments WHERE status = 'approved' AND reversed_at IS NULL GROUP BY 1) p ON p.invoice_id = i.id
+                LEFT JOIN users u ON u.id = i.student_id
+                LEFT JOIN users pu ON pu.id = u.parent_id
+                WHERE i.status NOT IN ('paid', 'waived', 'cancelled', 'held') AND i.amount - COALESCE(p.paid, 0) > 0`)).rows;
+            const today = toDateStr(new Date());
+            const byMonth = new Map();
+            const byStudent = new Map();
+            for (const r of unpaid) {
+                const due = r.due_date ? billDateStr(r.due_date) : null;
+                const late = !!(due && due < today);
+                const period = r.billing_period || 'Other';
+                const m = byMonth.get(period) || { period, amount: 0, overdue: 0, bills: 0, students: new Set(), sort: due || '' };
+                m.amount += r.owed; m.bills++; m.students.add(r.student_id); if (late) m.overdue += r.owed;
+                if (due && due > m.sort) m.sort = due;
+                byMonth.set(period, m);
+                const s = byStudent.get(r.student_id) || { id: r.student_id, name: r.name, user_id: r.user_id, phone: r.phone, parent_name: r.parent_name, amount: 0, overdue: 0, months: [], oldest_due: null };
+                s.amount += r.owed; if (late) s.overdue += r.owed;
+                if (!s.months.includes(period)) s.months.push(period);
+                if (due && (!s.oldest_due || due < s.oldest_due)) s.oldest_due = due;
+                byStudent.set(r.student_id, s);
+            }
+            dues.by_month = [...byMonth.values()].sort((a, b) => String(b.sort).localeCompare(String(a.sort)))
+                .map(({ students, sort, ...m }) => ({ ...m, students: students.size }));
+            dues.by_student = [...byStudent.values()].sort((a, b) => b.overdue - a.overdue || b.amount - a.amount);
+
             res.json({ months, teachers, courses, dues });
         } catch (error) {
             console.error('Error building owner overview:', error);
