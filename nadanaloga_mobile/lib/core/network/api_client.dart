@@ -346,6 +346,18 @@ class ApiClient {
         queryParameters: {'days': days, 'threshold': threshold});
   }
 
+  /// Whether this admin is one of the academy's owners (opens on Owner view).
+  Future<Response> getOwnerMe() {
+    return _dio.get(ApiEndpoints.ownerMe,
+        options: Options(validateStatus: (_) => true));
+  }
+
+  /// Owner view: twelve months of money and students, teachers, courses, dues.
+  Future<Response> getOwnerOverview() {
+    return _dio.get(ApiEndpoints.ownerOverview,
+        options: Options(validateStatus: (_) => true));
+  }
+
   // --- File Upload API ---
 
   /// Upload an icon file (SVG, PNG, JPG)

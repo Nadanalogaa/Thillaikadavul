@@ -407,6 +407,8 @@ async function startServer() {
         if (await addColumn('demo_bookings', 'lead_source', 'VARCHAR(60)')) successCount++; else failCount++;
         if (await addColumn('demo_bookings', 'lead_detail', 'VARCHAR(200)')) successCount++; else failCount++;
         if (await addColumn('demo_bookings', 'landing_page', 'VARCHAR(120)')) successCount++; else failCount++;
+        // The academy's owners open on the simple Owner view (set in the database).
+        if (await addColumn('users', 'is_owner', 'BOOLEAN DEFAULT false')) successCount++; else failCount++;
         if (await addColumn('book_materials', 'created_at', 'TIMESTAMP DEFAULT NOW()')) successCount++; else failCount++;
         if (await addColumn('book_materials', 'updated_at', 'TIMESTAMP DEFAULT NOW()')) successCount++; else failCount++;
         if (await addColumn('notices', 'created_at', 'TIMESTAMP DEFAULT NOW()')) successCount++; else failCount++;
@@ -3214,6 +3216,101 @@ async function startServer() {
         } catch (error) {
             console.error('reset-password error:', error);
             res.status(500).json({ message: 'Server error resetting password.' });
+        }
+    });
+
+    // --- Owner view ---
+    // The owners (users.is_owner) open on a simple overview: money, students,
+    // teachers and month-to-month comparison. They can switch to full admin.
+    const isOwnerUser = async (req) => {
+        const me = req.session.user;
+        if (!me) return false;
+        const row = (await pool.query('SELECT is_owner FROM users WHERE id = $1', [me.id])).rows[0];
+        return row?.is_owner === true;
+    };
+
+    app.get('/api/owner/me', ensureAdmin, async (req, res) => {
+        try { res.json({ is_owner: await isOwnerUser(req) }); }
+        catch (e) { res.json({ is_owner: false }); }
+    });
+
+    app.get('/api/owner/overview', ensureAdmin, async (req, res) => {
+        try {
+            if (!(await isOwnerUser(req)) && req.session.user.is_super_admin !== true) {
+                return res.status(403).json({ message: 'The owner view is for the academy owners.' });
+            }
+            // Twelve months, oldest first. "Received" is money that came in that
+            // month (fees and extra bills); "billed" is that month's fee bills.
+            const months = (await pool.query(`
+                WITH mm AS (
+                  SELECT start::date AS start, (start + interval '1 month')::date AS next, to_char(start, 'FMMonth YYYY') AS period
+                  FROM generate_series(date_trunc('month', CURRENT_DATE) - interval '11 months', date_trunc('month', CURRENT_DATE), interval '1 month') AS start
+                ), stu AS (
+                  SELECT id, COALESCE(date_of_joining, created_at::date) AS joined,
+                         (COALESCE(is_deleted, false) OR lower(COALESCE(status, 'active')) NOT IN ('active', 'pending')) AS removed,
+                         updated_at::date AS changed
+                  FROM users WHERE role = 'Student' AND lower(COALESCE(status, 'active')) NOT IN ('pending', 'rejected')
+                )
+                SELECT mm.period, to_char(mm.start, 'YYYY-MM') AS key,
+                  (SELECT COALESCE(SUM(amount), 0) FROM invoices i WHERE i.billing_period = mm.period AND i.charge_id IS NULL AND i.status <> 'waived')::float AS billed,
+                  (SELECT COALESCE(SUM(p.amount), 0) FROM invoice_payments p WHERE p.status = 'approved' AND p.reversed_at IS NULL
+                     AND COALESCE(p.paid_at::date, p.approved_at::date, p.payment_date) >= mm.start AND COALESCE(p.paid_at::date, p.approved_at::date, p.payment_date) < mm.next)::float AS collected,
+                  (SELECT COALESCE(SUM(e.amount), 0) FROM expenses e WHERE COALESCE(e.is_deleted, false) = false AND e.expense_date >= mm.start AND e.expense_date < mm.next)::float AS expenses,
+                  (SELECT count(*) FROM stu WHERE joined >= mm.start AND joined < mm.next)::int AS new_students,
+                  (SELECT count(*) FROM stu WHERE removed AND changed >= mm.start AND changed < mm.next)::int AS left_students,
+                  (SELECT count(*) FROM stu WHERE joined < mm.next AND NOT (removed AND changed < mm.next))::int AS active_students,
+                  (SELECT ROUND(100.0 * SUM(CASE WHEN lower(a.status) IN ('present', 'late') THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0))
+                     FROM attendance a JOIN class_sessions s ON s.id = a.session_id WHERE s.session_date >= mm.start AND s.session_date < mm.next)::int AS attendance_pct,
+                  (SELECT count(*) FROM class_sessions s WHERE s.marked_at IS NOT NULL AND s.session_date >= mm.start AND s.session_date < mm.next)::int AS classes_marked
+                FROM mm ORDER BY mm.start`)).rows
+                .map(r => ({ ...r, profit: Number(r.collected) - Number(r.expenses) }));
+
+            const teachers = (await pool.query(`
+                WITH b AS (
+                  SELECT b.id, b.teacher_id, COALESCE(b.student_ids, ARRAY[]::int[]) AS sids FROM batches b
+                ), s AS (
+                  SELECT s.id, s.session_date, s.marked_at, COALESCE(s.teacher_id, b.teacher_id) AS teacher_id
+                  FROM class_sessions s LEFT JOIN batches b ON b.id = s.batch_id
+                ), per AS (
+                  SELECT s.teacher_id,
+                    count(*) FILTER (WHERE s.marked_at IS NOT NULL AND s.session_date >= date_trunc('month', CURRENT_DATE)) AS classes_this,
+                    count(*) FILTER (WHERE s.marked_at IS NOT NULL AND s.session_date >= date_trunc('month', CURRENT_DATE) - interval '1 month' AND s.session_date < date_trunc('month', CURRENT_DATE)) AS classes_last
+                  FROM s GROUP BY 1
+                ), att AS (
+                  SELECT s.teacher_id,
+                    ROUND(100.0 * count(*) FILTER (WHERE s.session_date >= date_trunc('month', CURRENT_DATE) AND lower(a.status) IN ('present','late'))
+                      / NULLIF(count(*) FILTER (WHERE s.session_date >= date_trunc('month', CURRENT_DATE)), 0)) AS att_this,
+                    ROUND(100.0 * count(*) FILTER (WHERE s.session_date >= date_trunc('month', CURRENT_DATE) - interval '1 month' AND s.session_date < date_trunc('month', CURRENT_DATE) AND lower(a.status) IN ('present','late'))
+                      / NULLIF(count(*) FILTER (WHERE s.session_date >= date_trunc('month', CURRENT_DATE) - interval '1 month' AND s.session_date < date_trunc('month', CURRENT_DATE)), 0)) AS att_last
+                  FROM attendance a JOIN s ON s.id = a.session_id GROUP BY 1
+                )
+                SELECT u.id, u.name,
+                  (SELECT count(*) FROM b WHERE b.teacher_id = u.id AND cardinality(b.sids) > 0)::int AS batches,
+                  (SELECT count(DISTINCT x) FROM b, unnest(b.sids) x WHERE b.teacher_id = u.id)::int AS students,
+                  COALESCE(per.classes_this, 0)::int AS classes_this, COALESCE(per.classes_last, 0)::int AS classes_last,
+                  att.att_this::int AS attendance_this, att.att_last::int AS attendance_last
+                FROM users u LEFT JOIN per ON per.teacher_id = u.id LEFT JOIN att ON att.teacher_id = u.id
+                WHERE u.role = 'Teacher' AND COALESCE(u.is_deleted, false) = false AND lower(COALESCE(u.status, 'active')) = 'active'
+                ORDER BY 4 DESC, u.name`)).rows;
+
+            const courses = (await pool.query(`
+                SELECT c.name, count(DISTINCT x)::int AS students
+                FROM batches b JOIN courses c ON c.id = b.course_id, unnest(COALESCE(b.student_ids, ARRAY[]::int[])) x
+                JOIN users u ON u.id = x AND COALESCE(u.is_deleted, false) = false AND lower(COALESCE(u.status, 'active')) = 'active'
+                GROUP BY c.name ORDER BY 2 DESC`)).rows;
+
+            const dues = (await pool.query(`
+                SELECT COALESCE(SUM(i.amount - COALESCE(p.paid, 0)), 0)::float AS outstanding,
+                       count(DISTINCT i.student_id)::int AS students,
+                       COALESCE(SUM(i.amount - COALESCE(p.paid, 0)) FILTER (WHERE i.due_date < CURRENT_DATE), 0)::float AS overdue
+                FROM invoices i
+                LEFT JOIN (SELECT invoice_id, SUM(amount) AS paid FROM invoice_payments WHERE status = 'approved' AND reversed_at IS NULL GROUP BY 1) p ON p.invoice_id = i.id
+                WHERE i.status NOT IN ('paid', 'waived', 'cancelled', 'held')`)).rows[0];
+
+            res.json({ months, teachers, courses, dues });
+        } catch (error) {
+            console.error('Error building owner overview:', error);
+            res.status(500).json({ message: 'Could not load the owner overview.' });
         }
     });
 

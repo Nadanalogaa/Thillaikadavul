@@ -37,6 +37,8 @@ class ApiEndpoints {
   static String userChildren(int id) => '$apiPrefix/users/$id/children';
   static const String adminStats = '$apiPrefix/stats/admin';
   static const String adminInsights = '$apiPrefix/admin/insights';
+  static const String ownerMe = '$apiPrefix/owner/me';
+  static const String ownerOverview = '$apiPrefix/owner/overview';
 
   // File Uploads
   static const String uploadIcon = '$apiPrefix/upload/icon';

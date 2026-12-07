@@ -20,6 +20,7 @@ import '../../bloc/dashboard/dashboard_event.dart';
 import '../../bloc/fee/fee_bloc.dart';
 import '../../bloc/fee/fee_event.dart';
 import 'admin_dashboard_screen.dart';
+import 'owner/owner_home_screen.dart';
 import 'batches/batch_list_screen.dart';
 import 'signups_screen.dart';
 import 'fees/fee_management_screen.dart';
@@ -37,6 +38,10 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
   // Bumped on opening More so its waiting counts are fresh.
   int _moreRefresh = 0;
 
+  // Owners open on the simple Owner view; "Full admin" switches for this visit.
+  bool _isOwner = false;
+  bool _ownerMode = true;
+
   // Create BLoCs once in state so they survive rebuilds
   late final DashboardBloc _dashboardBloc;
   late final BatchBloc _batchBloc;
@@ -48,6 +53,19 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
     _dashboardBloc = sl<DashboardBloc>()..add(LoadDashboardStats());
     _batchBloc = sl<BatchBloc>()..add(LoadBatches());
     _feeBloc = sl<FeeBloc>()..add(LoadFeeStructures());
+    _checkOwner();
+  }
+
+  Future<void> _checkOwner() async {
+    try {
+      final r = await sl<ApiClient>().getOwnerMe();
+      if (mounted &&
+          r.statusCode == 200 &&
+          r.data is Map &&
+          r.data['is_owner'] == true) {
+        setState(() => _isOwner = true);
+      }
+    } catch (_) {/* not an owner */}
   }
 
   @override
@@ -71,6 +89,15 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
           final user = authState is AuthAuthenticated ? authState.user : null;
           final isSuperAdmin = user?.isSuperAdmin == true;
 
+          if (_isOwner && _ownerMode) {
+            return OwnerHomeScreen(
+              name: user?.name ?? 'Owner',
+              onFullAdmin: () => setState(() => _ownerMode = false),
+              onLogout: () =>
+                  context.read<AuthBloc>().add(AuthLogoutRequested()),
+            );
+          }
+
           return Scaffold(
             body: IndexedStack(
               index: _currentIndex,
@@ -84,6 +111,12 @@ class _AdminShellScreenState extends State<AdminShellScreen> {
                   name: user?.name ?? 'Admin',
                   detail: user?.userId,
                   refreshToken: _moreRefresh,
+                  onOwnerView: _isOwner
+                      ? () => setState(() {
+                            _ownerMode = true;
+                            _currentIndex = 0;
+                          })
+                      : null,
                 ),
               ],
             ),
@@ -138,7 +171,11 @@ class _MoreMenuScreen extends StatefulWidget {
   final String? detail;
   final int refreshToken;
 
+  /// Owners only: back to the Owner view.
+  final VoidCallback? onOwnerView;
+
   const _MoreMenuScreen({
+    this.onOwnerView,
     required this.isSuperAdmin,
     required this.name,
     this.detail,
@@ -198,6 +235,15 @@ class _MoreMenuScreenState extends State<_MoreMenuScreen> {
       onRefresh: _loadCounts,
       onLogout: () => context.read<AuthBloc>().add(AuthLogoutRequested()),
       sections: [
+        if (widget.onOwnerView != null)
+          MoreSection('Owner', [
+            MoreItem(
+              icon: Icons.speed,
+              title: 'Owner view',
+              subtitle: 'Money, students and teachers at a glance',
+              onTap: widget.onOwnerView!,
+            ),
+          ]),
         MoreSection('Needs your OK', [
           MoreItem(
             icon: Icons.event_busy_outlined,
