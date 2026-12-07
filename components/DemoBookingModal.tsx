@@ -1,3 +1,4 @@
+import { useBotGuard } from '../utils/botGuard';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Calendar, Mail, Phone, Globe, BookOpen, CheckCircle, AlertCircle } from 'lucide-react';
@@ -26,6 +27,7 @@ export interface DemoBookingData {
 const DemoBookingModal: React.FC<DemoBookingModalProps> = ({ isOpen, onClose, onSubmit }) => {
   const { theme } = useTheme();
   const [isLoading, setIsLoading] = useState(false);
+  const bot = useBotGuard();
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [courses, setCourses] = useState<Course[]>([]);
@@ -132,7 +134,7 @@ const DemoBookingModal: React.FC<DemoBookingModalProps> = ({ isOpen, onClose, on
     setError(null);
 
     try {
-      await onSubmit(formData);
+      await onSubmit({ ...formData, ...bot.guard() } as any);
       setIsSubmitted(true);
       
       // Close modal after 3 seconds
@@ -221,7 +223,8 @@ const DemoBookingModal: React.FC<DemoBookingModalProps> = ({ isOpen, onClose, on
                     </div>
 
                     {/* Form */}
-                    <form onSubmit={handleSubmit} className="space-y-4">
+                    <form onSubmit={handleSubmit} className="relative space-y-4">
+                      {bot.field}
                       {/* Name */}
                       <div>
                         <label className={`block text-sm font-medium mb-2 ${

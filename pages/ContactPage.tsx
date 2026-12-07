@@ -3,11 +3,13 @@ import { motion } from 'framer-motion';
 import { useInView } from 'react-intersection-observer';
 import { Mail, Phone, MapPin, Clock, Send, MessageCircle, Star, CheckCircle } from 'lucide-react';
 import { submitContactForm } from '../api';
+import { useBotGuard } from '../utils/botGuard';
 import { useTheme } from '../contexts/ThemeContext';
 
 const ContactPage: React.FC = () => {
   const { theme } = useTheme();
   const [formData, setFormData] = useState({ name: '', email: '', message: '', subject: '', phone: '' });
+  const bot = useBotGuard();
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -27,7 +29,7 @@ const ContactPage: React.FC = () => {
     setSuccess(false);
 
     try {
-      await submitContactForm(formData);
+      await submitContactForm(formData, bot.guard());
       setSuccess(true);
       setFormData({ name: '', email: '', message: '', subject: '', phone: '' });
     } catch (err) {
@@ -377,7 +379,8 @@ const ContactPage: React.FC = () => {
                       </button>
                     </motion.div>
                   ) : (
-                    <form onSubmit={handleSubmit} className="space-y-6">
+                    <form onSubmit={handleSubmit} className="relative space-y-6">
+                      {bot.field}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                         <div>
                           <label htmlFor="name" className={`block text-sm font-semibold ${theme === 'dark' ? 'text-gray-300' : 'text-gray-700'} mb-2`}>

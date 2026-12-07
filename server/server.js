@@ -3272,6 +3272,7 @@ async function startServer() {
     app.post('/api/contact', async (req, res) => {
         try {
             const { name, email, message } = req.body;
+            if (isBotSubmission(req, { name, email, message, requireMessage: true, kind: 'contact' })) return res.status(200).json({ success: true });
             await pool.query(
                 'INSERT INTO contacts (name, email, message) VALUES ($1, $2, $3)',
                 [name, email, message]
@@ -3838,6 +3839,42 @@ Nadanaloga Academy Team`;
     // reach the academy's own inbox (enquiry forms); an admin can mail a person,
     // through the same settings gate as every other email (event_key or the
     // subject decides which setting applies).
+    // Public forms (contact, enrol, demo booking) and bots. A bot is caught by:
+    // the hidden "website" field (people never see it, bots fill it), a form
+    // sent within 3 seconds of opening (or without the page's timer), more than
+    // 5 sends from one address in 10 minutes, or obviously fake details (a
+    // phone that is not a real number, an email full of dots, a name with
+    // digits, a message with no words). Caught ones get a normal "thank you"
+    // and are dropped quietly, so the bot does not learn to adapt.
+    const formHits = new Map();
+    const isBotSubmission = (req, fields = {}) => {
+        const b = req.body || {};
+        const reasons = [];
+        if (String(b.website || '').trim()) reasons.push('trap field');
+        const started = Number(b.form_started_at);
+        if (!started) reasons.push('no timer');
+        else if (Date.now() - started < 3000) reasons.push('too fast');
+        const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim();
+        const now = Date.now();
+        const hits = (formHits.get(ip) || []).filter(x => now - x < 10 * 60 * 1000);
+        hits.push(now); formHits.set(ip, hits);
+        if (formHits.size > 5000) formHits.clear();
+        if (hits.length > 5) reasons.push('too many');
+        const phone = String(fields.phone || '').trim();
+        if (phone) {
+            const d = phone.replace(/\D/g, '');
+            const abroad = (phone.startsWith('+') && !phone.startsWith('+91')) || (fields.country && !/^india$/i.test(String(fields.country).trim()));
+            const local = d.replace(/^(91|0)(?=\d{10}$)/, '');
+            if (abroad ? (d.length < 7 || d.length > 15) : !/^[6-9]\d{9}$/.test(local)) reasons.push('phone');
+        }
+        const email = String(fields.email || '').trim();
+        if (email) { const [lp, dom] = email.split('@'); if (!dom || (lp.match(/\./g) || []).length >= 3) reasons.push('email'); }
+        if (fields.name && /\d/.test(String(fields.name))) reasons.push('name');
+        if (fields.requireMessage && !/[a-z஀-௿]/i.test(String(fields.message || ''))) reasons.push('message');
+        if (reasons.length) console.log(`[Spam] dropped ${fields.kind || 'form'} from ${ip}: ${reasons.join(', ')}`);
+        return reasons.length > 0;
+    };
+
     app.post('/api/send-email', async (req, res) => {
         const { to, subject, body, recipientName, event_key } = req.body || {};
         if (!subject || !body) {
@@ -3846,6 +3883,8 @@ Nadanaloga Academy Team`;
         const me = req.session && req.session.user;
         const isAdmin = !!me && String(me.role || '').toLowerCase() === 'admin';
         if (!isAdmin) {
+            // From a public form: only ever to the academy, and bots are dropped.
+            if (isBotSubmission(req, { ...(req.body.fields || {}), kind: (req.body.fields && req.body.fields.kind) || 'website form' })) return res.json({ success: true });
             sendEmailBackground(ADMIN_NOTIFY_EMAIL, 'Admin', subject, `${body}\n\n(From the website${to ? `, for ${to}` : ''}.)`);
             return res.json({ success: true });
         }
@@ -9793,6 +9832,9 @@ Please review and approve this registration in the admin panel.`;
     app.post('/api/demo-bookings', async (req, res) => {
         try {
             const { student_name, parent_name, email, phone, course, preferred_date, preferred_time, location, notes, country } = req.body;
+            if (!isAdminUser(req) && isBotSubmission(req, { name: student_name || parent_name, email, phone, country, kind: 'demo booking' })) {
+                return res.status(201).json({ id: 0, student_name, course, status: 'pending' });
+            }
             const result = await pool.query(
                 `INSERT INTO demo_bookings (student_name, parent_name, email, phone, course, preferred_date, preferred_time, location, notes, country, status)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending') RETURNING *`,

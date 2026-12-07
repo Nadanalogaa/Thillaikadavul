@@ -1,3 +1,4 @@
+import { useBotGuard } from '../utils/botGuard';
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Check } from 'lucide-react';
@@ -47,6 +48,7 @@ const EnrollmentModal: React.FC<EnrollmentModalProps> = ({ isOpen, onClose, cour
   const [form, setForm] = useState<Form>(blank);
   const [errors, setErrors] = useState<Partial<Record<keyof Form, string>>>({});
   const [busy, setBusy] = useState(false);
+  const bot = useBotGuard();
   const [done, setDone] = useState(false);
 
   useEffect(() => { if (isOpen) { setForm(blank()); setErrors({}); setDone(false); } }, [isOpen, courseTitle, courseType]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -71,12 +73,13 @@ const EnrollmentModal: React.FC<EnrollmentModalProps> = ({ isOpen, onClose, cour
     const courseLabel: string = form.course;
     const mode = form.classMode === 'online' ? 'Online classes' : 'At the academy';
     const send = (to: string, subject: string, body: string, recipientName: string) =>
-      fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ to, subject, body, recipientName }) }).catch(() => null);
+      fetch('/api/send-email', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+        to, subject, body, recipientName, ...bot.guard(),
+        fields: { kind: 'enrol form', name: form.name, email: form.email, phone: form.phone },
+      }) }).catch(() => null);
     try {
       await send('nadanaloga2026@gmail.com', `New enrolment request – ${courseLabel}`,
         `New course enrolment request\n\nCourse: ${courseLabel}\nFrom card: ${courseTitle}\n\nLearner: ${form.name}\nEmail: ${form.email}\nPhone: ${form.phone}\nDate of birth: ${form.dateOfBirth}\nCity: ${form.location}\nPreferred: ${mode}\n\nSubmitted ${new Date().toLocaleString('en-IN')} through the Nadanaloga website.`, 'Admin');
-      await send(form.email.trim(), `We received your request – ${courseLabel}`,
-        `Dear ${form.name},\n\nThank you for your interest in ${courseLabel} at Nadanaloga Fine Arts Academy. We will contact you within a day to arrange a free demo class and timings.\n\nPreferred: ${mode}\n\nWarm regards,\nNadanaloga Fine Arts Academy`, form.name);
       setDone(true);
       setTimeout(() => { onClose(); }, 3500);
     } finally { setBusy(false); }
@@ -113,7 +116,8 @@ const EnrollmentModal: React.FC<EnrollmentModalProps> = ({ isOpen, onClose, cour
                 <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">We've received your request for <b>{form.course}</b>. A confirmation is on its way to {form.email}, and we'll be in touch within a day.</p>
               </div>
             ) : (
-              <form onSubmit={submit} noValidate className="px-6 py-5">
+              <form onSubmit={submit} noValidate className="relative px-6 py-5">
+                {bot.field}
                 {/* Course */}
                 <p className={label}>Which course?</p>
                 <div className="flex flex-wrap gap-2">

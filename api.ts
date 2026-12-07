@@ -538,7 +538,7 @@ const initializeBasicCourses = async (): Promise<Course[]> => {
   }
 };
 
-export const submitContactForm = async (data: ContactFormData): Promise<{success: boolean}> => {
+export const submitContactForm = async (data: ContactFormData, guard: Record<string, unknown> = {}): Promise<{success: boolean}> => {
   try {
     const emailBody = `
 New Contact Form Submission
@@ -565,49 +565,15 @@ This message was sent from the Nadanaloga Fine Arts Academy contact form.
         to: 'nadanaloga2026@gmail.com',
         subject: data.subject ? `Contact Form: ${data.subject}` : 'Contact Form Submission',
         body: emailBody,
-        recipientName: 'Admin'
+        recipientName: 'Admin',
+        ...guard,
+        fields: { kind: 'contact form', name: data.name, email: data.email, phone: data.phone, message: data.message, requireMessage: true },
       })
     });
 
     if (!response.ok) {
       console.error('Failed to send contact form email');
       throw new Error('Failed to send message. Please try again.');
-    }
-
-    // Send confirmation email to the user
-    try {
-      const confirmationBody = `
-Dear ${data.name},
-
-Thank you for contacting Nadanaloga Fine Arts Academy!
-
-We have received your message and will get back to you within 24 hours.
-
-Your Message:
-${data.message}
-
-Best regards,
-Nadanaloga Fine Arts Academy Team
-      `;
-
-      const confirmationResponse = await fetch('/api/send-email', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          to: data.email,
-          subject: 'We received your message - Nadanaloga Fine Arts Academy',
-          body: confirmationBody,
-          recipientName: data.name
-        })
-      });
-
-      if (confirmationResponse.ok) {
-        console.log('Confirmation email sent to user');
-      }
-    } catch (confirmationError) {
-      console.error('Error sending confirmation email:', confirmationError);
     }
 
     console.log('Contact form submitted:', data);
@@ -4215,12 +4181,16 @@ export const createDemoBooking = async (bookingData: {
   courseName: string;
   courseId?: string;
   message?: string;
+  website?: string;
+  form_started_at?: number;
 }): Promise<DemoBooking> => {
   const response = await fetch('/api/demo-bookings', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
     body: JSON.stringify({
+      website: bookingData.website,
+      form_started_at: bookingData.form_started_at,
       student_name: bookingData.name,
       parent_name: null,
       email: bookingData.email.toLowerCase().trim(),
