@@ -108,7 +108,12 @@ class _OwnerDuesScreenState extends State<OwnerDuesScreen> {
               _stat('Overdue', _money(_d(d['overdue'])), AppColors.error,
                   AppColors.error.withValues(alpha: 0.08)),
               const SizedBox(width: 8),
-              _stat('Students', '${_i(d['students'])}', AppColors.textPrimary,
+              _stat(
+                  'Students who owe',
+                  d['active_students'] != null
+                      ? '${_i(d['students'])} of ${_i(d['active_students'])}'
+                      : '${_i(d['students'])}',
+                  AppColors.textPrimary,
                   AppColors.background),
             ]),
             const SizedBox(height: 10),
@@ -161,7 +166,7 @@ class _OwnerDuesScreenState extends State<OwnerDuesScreen> {
                                 fontWeight: FontWeight.w700, fontSize: 15)),
                         const SizedBox(height: 2),
                         Text(
-                            '${_i(m['students'])} students · ${_i(m['bills'])} bills',
+                            '${_i(m['students'])} not paid${m['paid_students'] != null ? ' · ${_i(m['paid_students'])} paid' : ''} · ${_i(m['bills'])} bills',
                             style: const TextStyle(
                                 fontSize: 12, color: AppColors.textSecondary)),
                       ]),

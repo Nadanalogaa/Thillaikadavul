@@ -13,6 +13,7 @@ import OwnerDuesDrilldown, { OwnerDues } from './OwnerDues';
 
 export interface OwnerMonth {
     period: string; key: string; billed: number; fee_collected?: number; collected: number;
+    unpaid_students?: number; paid_students?: number;
     collected_by_method?: Record<string, number>; received_for?: { label: string; amount: number }[]; expenses: number; profit: number;
     new_students: number; left_students: number; active_students: number; attendance_pct: number | null; classes_marked: number;
     attendance_present?: number; attendance_total?: number;
@@ -24,7 +25,7 @@ interface OwnerTeacher {
 
 /** One month, or a whole year added up. */
 interface Period { id: string; label: string; short: string; keys: string[] }
-interface Stats { fee_collected: number; by_method: Record<string, number>; received_for: { label: string; amount: number }[]; collected: number; billed: number; expenses: number; profit: number; new_students: number; left_students: number; active_students: number; attendance_pct: number | null; classes_marked: number }
+interface Stats { unpaid_students: number | null; paid_students: number | null; fee_collected: number; by_method: Record<string, number>; received_for: { label: string; amount: number }[]; collected: number; billed: number; expenses: number; profit: number; new_students: number; left_students: number; active_students: number; attendance_pct: number | null; classes_marked: number }
 
 const statsFor = (months: OwnerMonth[], keys: string[]): Stats => {
     const rows = months.filter(m => keys.includes(m.key));
@@ -32,6 +33,9 @@ const statsFor = (months: OwnerMonth[], keys: string[]): Stats => {
     const present = sum(m => m.attendance_present ?? 0); const total = sum(m => m.attendance_total ?? 0);
     const last = rows[rows.length - 1];
     return {
+        // Student counts only make sense for one month (a year would count people twice).
+        unpaid_students: rows.length === 1 ? rows[0].unpaid_students ?? null : null,
+        paid_students: rows.length === 1 ? rows[0].paid_students ?? null : null,
         fee_collected: sum(m => m.fee_collected ?? 0),
         by_method: rows.reduce((o, m) => { for (const [k, v] of Object.entries(m.collected_by_method || {})) o[k] = (o[k] || 0) + Number(v || 0); return o; }, {} as Record<string, number>),
         received_for: rows.length === 1 ? (rows[0].received_for || []) : [],
@@ -90,7 +94,7 @@ const Kpi: React.FC<{ icon: React.ElementType; label: string; tint: string; valu
             <span className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</span>
         </div>
         <div className="mt-3 text-2xl font-bold text-gray-900 dark:text-white">{value}</div>
-        <div className="mt-1 flex items-center gap-2">{change}{sub && <span className="truncate text-xs text-gray-400">{sub}</span>}</div>
+        <div className="mt-1 flex items-center gap-2">{change}{sub && <span className="min-w-0 text-xs text-gray-400">{sub}</span>}</div>
     </div>
 );
 
@@ -229,9 +233,52 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                             Showing <b className="text-gray-900 dark:text-white">{selP.label}</b>
                             {cmpP && <> · compared with <b className="text-gray-700 dark:text-gray-200">{cmpP.label}</b></>}
                         </p>
+                        {c && cmpP ? (
+                            /* Comparing: both periods side by side, row by row. */
+                            <Card>
+                                <div className="overflow-x-auto">
+                                    <table className="w-full min-w-[30rem] text-sm">
+                                        <thead>
+                                            <tr className="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                                                <th className="px-2 py-2 font-medium"></th>
+                                                <th className="px-2 py-2 text-right font-semibold text-indigo-700 dark:text-indigo-300">{selP.label}</th>
+                                                <th className="px-2 py-2 text-right font-semibold text-gray-600 dark:text-gray-300">{cmpP.label}</th>
+                                                <th className="px-2 py-2 text-right font-medium">Change</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                                            {([
+                                                ['Billed', m.billed, c.billed, 'money'],
+                                                ['Collected', m.fee_collected, c.fee_collected, 'money'],
+                                                ['Outstanding', Math.max(0, m.billed - m.fee_collected), Math.max(0, c.billed - c.fee_collected), 'money', true],
+                                                ['Expenses', m.expenses, c.expenses, 'money', true],
+                                                ['Profit', m.profit, c.profit, 'money'],
+                                                ['Students paid', m.paid_students, c.paid_students, 'count'],
+                                                ['Students not paid', m.unpaid_students, c.unpaid_students, 'count', true],
+                                                ['Active students', m.active_students, c.active_students, 'count'],
+                                                ['New students', m.new_students, c.new_students, 'count'],
+                                                ['Students left', m.left_students, c.left_students, 'count', true],
+                                                ['Attendance', m.attendance_pct, c.attendance_pct, 'pct'],
+                                                ['Classes marked', m.classes_marked, c.classes_marked, 'count'],
+                                            ] as [string, number | null, number | null, 'money' | 'count' | 'pct', boolean?][]).map(([label, a, b, kind, upIsBad]) => {
+                                                const cell = (v: number | null) => v == null ? '—' : kind === 'money' ? money(v) : kind === 'pct' ? `${v}%` : v;
+                                                return (
+                                                    <tr key={label}>
+                                                        <td className="px-2 py-2.5 font-medium text-gray-700 dark:text-gray-200">{label}</td>
+                                                        <td className="px-2 py-2.5 text-right text-base font-bold text-gray-900 dark:text-white">{cell(a)}</td>
+                                                        <td className="px-2 py-2.5 text-right text-base font-semibold text-gray-600 dark:text-gray-300">{cell(b)}</td>
+                                                        <td className="px-2 py-2.5 text-right">{a != null && b != null ? <Change now={a} then={b} upIsBad={!!upIsBad} asCount={kind !== 'money'} /> : <span className="text-xs text-gray-400">—</span>}</td>
+                                                    </tr>
+                                                );
+                                            })}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </Card>
+                        ) : (
                         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                            <Kpi icon={Receipt} label="Billed" tint="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300" value={money(m.billed)} change={ch(m.billed, c?.billed)} sub={was(c && money(c.billed)) || <span className="inline-flex items-center gap-1">Outstanding {money(Math.max(0, m.billed - m.fee_collected))}</span>} />
-                            <Kpi icon={IndianRupee} label="Collected" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={money(m.fee_collected)} change={ch(m.fee_collected, c?.fee_collected)} sub={was(c && money(c.fee_collected)) || (methodLine(m.by_method) ?? (m.billed ? `${Math.round((m.fee_collected / m.billed) * 100)}% of billed` : 'of this period\'s bills'))} />
+                            <Kpi icon={Receipt} label="Billed" tint="bg-indigo-50 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300" value={money(m.billed)} change={ch(m.billed, c?.billed)} sub={was(c && money(c.billed)) || <span className="inline-flex flex-wrap items-center gap-x-1">Outstanding {money(Math.max(0, m.billed - m.fee_collected))}{m.unpaid_students != null && <b className="font-semibold text-red-600 dark:text-red-400">· {m.unpaid_students} student{m.unpaid_students === 1 ? "" : "s"} not paid</b>}</span>} />
+                            <Kpi icon={IndianRupee} label="Collected" tint="bg-emerald-50 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300" value={money(m.fee_collected)} change={ch(m.fee_collected, c?.fee_collected)} sub={was(c && money(c.fee_collected)) || <span className="inline-flex flex-wrap items-center gap-x-1">{m.paid_students != null && <b className="font-semibold text-emerald-700 dark:text-emerald-400">{m.paid_students} student{m.paid_students === 1 ? "" : "s"} paid</b>}{m.paid_students != null && methodLine(m.by_method) && <span>·</span>}{methodLine(m.by_method) ?? (m.paid_students == null && m.billed ? `${Math.round((m.fee_collected / m.billed) * 100)}% of billed` : null)}</span>} />
                             <Kpi icon={Wallet} label="Expenses" tint="bg-amber-50 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300" value={money(m.expenses)} change={ch(m.expenses, c?.expenses, { upIsBad: true })} sub={was(c && money(c.expenses)) || selP.label} />
                             <Kpi icon={TrendingUp} label="Profit" tint="bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300" value={money(m.profit)} change={ch(m.profit, c?.profit)} sub={was(c && money(c.profit)) || 'Collected − expenses'} />
                             <Kpi icon={Users} label="Active students" tint="bg-violet-50 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300" value={m.active_students} change={ch(m.active_students, c?.active_students, { asCount: true })} sub={was(c?.active_students) || (mode === 'year' ? 'at the end of the year' : 'this month')} />
@@ -240,6 +287,7 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                             <Kpi icon={CalendarCheck} label="Attendance" tint="bg-teal-50 text-teal-600 dark:bg-teal-900/40 dark:text-teal-300" value={m.attendance_pct == null ? '—' : `${m.attendance_pct}%`}
                                 change={m.attendance_pct != null && c?.attendance_pct != null ? ch(m.attendance_pct, c.attendance_pct, { asCount: true }) : null} sub={c && m.attendance_pct != null && c.attendance_pct != null ? was(`${c.attendance_pct}%`) : `${m.classes_marked} classes marked`} />
                         </div>
+                        )}
 
                         {/* Charts */}
                         <div className="grid gap-5 lg:grid-cols-2">
@@ -332,7 +380,9 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                                 <Card title="Outstanding, all months" action={<button type="button" onClick={() => setDuesOpen('')} className="text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-300">See who →</button>}>
                                     <button type="button" onClick={() => setDuesOpen('')} className="block w-full text-left">
                                         <p className="text-3xl font-bold text-gray-900 dark:text-white">{money(data.dues.outstanding)}</p>
-                                        <p className="mt-1 text-sm text-gray-500">from {data.dues.students} students</p>
+                                        <p className="mt-1 text-sm text-gray-500">{data.dues.active_students
+                                            ? <>{data.dues.active_owing ?? data.dues.students} of {data.dues.active_students} students still owe · <span className="text-emerald-700 dark:text-emerald-400">{data.dues.active_students - (data.dues.active_owing ?? 0)} fully paid</span>{data.dues.students > (data.dues.active_owing ?? data.dues.students) ? ` · plus ${data.dues.students - (data.dues.active_owing ?? 0)} who left` : ''}</>
+                                            : <>from {data.dues.students} students</>}</p>
                                         <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">Overdue: {money(data.dues.overdue)}</p>
                                     </button>
                                     {(data.dues.by_month || []).length > 0 && (
@@ -340,7 +390,7 @@ const OwnerHome: React.FC<{ name?: string; onFullAdmin: () => void; onSignOut: (
                                             {(data.dues.by_month || []).slice(0, 4).map(x => (
                                                 <button key={x.period} type="button" onClick={() => setDuesOpen(x.period)}
                                                     className="flex w-full items-center justify-between gap-2 py-2 text-left text-sm hover:text-indigo-700 dark:hover:text-indigo-300">
-                                                    <span className="text-gray-700 dark:text-gray-200">{x.period} <span className="text-xs text-gray-400">· {x.students} students</span></span>
+                                                    <span className="text-gray-700 dark:text-gray-200">{x.period} <span className="block text-xs text-gray-400">{x.students} not paid{x.paid_students != null ? ` · ${x.paid_students} paid` : ''}</span></span>
                                                     <span className={`font-semibold ${x.overdue > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>{money(x.amount)}</span>
                                                 </button>
                                             ))}

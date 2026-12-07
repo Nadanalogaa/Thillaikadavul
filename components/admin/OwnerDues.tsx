@@ -2,13 +2,15 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Phone, Search, X } from 'lucide-react';
 import { HiddenAmount } from './HiddenAmount';
 
-export interface DuesMonth { period: string; amount: number; overdue: number; bills: number; students: number }
+export interface DuesMonth { period: string; amount: number; overdue: number; bills: number; students: number; paid_students?: number | null }
 export interface DuesStudent {
     id: number; name: string; user_id?: string; phone?: string; parent_name?: string;
     amount: number; overdue: number; months: string[]; oldest_due?: string | null;
 }
 export interface OwnerDues {
     outstanding: number; students: number; overdue: number;
+    /** Active students in all, and how many of them still owe. */
+    active_students?: number; active_owing?: number;
     by_month?: DuesMonth[]; by_student?: DuesStudent[];
 }
 
@@ -56,7 +58,7 @@ const OwnerDuesDrilldown: React.FC<{ dues: OwnerDues; show: boolean; onClose: ()
                     <div className="mt-4 grid grid-cols-3 gap-3">
                         <div className="rounded-xl bg-gray-50 p-3 dark:bg-gray-800"><p className="text-xs text-gray-500">Outstanding</p><p className="text-lg font-bold text-gray-900 dark:text-white">{money(dues.outstanding)}</p></div>
                         <div className="rounded-xl bg-red-50 p-3 dark:bg-red-900/20"><p className="text-xs text-red-700 dark:text-red-300">Overdue</p><p className="text-lg font-bold text-red-700 dark:text-red-300">{money(dues.overdue)}</p></div>
-                        <div className="rounded-xl bg-gray-50 p-3 dark:bg-gray-800"><p className="text-xs text-gray-500">Students</p><p className="text-lg font-bold text-gray-900 dark:text-white">{dues.students}</p></div>
+                        <div className="rounded-xl bg-gray-50 p-3 dark:bg-gray-800"><p className="text-xs text-gray-500">Students who owe</p><p className="text-lg font-bold text-gray-900 dark:text-white">{dues.students}{dues.active_students ? <span className="text-xs font-normal text-gray-500"> of {dues.active_students}</span> : null}</p></div>
                     </div>
                     <div className="mt-4 inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
                         {([['month', 'By month'], ['student', 'By student']] as const).map(([k, l]) => (
@@ -75,7 +77,7 @@ const OwnerDuesDrilldown: React.FC<{ dues: OwnerDues; show: boolean; onClose: ()
                                         className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-gray-50 dark:hover:bg-gray-800">
                                         <div className="min-w-0 flex-1">
                                             <p className="font-semibold text-gray-900 dark:text-white">{m.period}</p>
-                                            <p className="text-xs text-gray-500">{m.students} students · {m.bills} bills{m.overdue > 0 ? ' · past due date' : ''}</p>
+                                            <p className="text-xs text-gray-500"><b className="font-semibold text-red-600 dark:text-red-400">{m.students} not paid</b>{m.paid_students != null ? <> · <b className="font-semibold text-emerald-700 dark:text-emerald-400">{m.paid_students} paid</b></> : null} · {m.bills} bills</p>
                                         </div>
                                         <div className="text-right">
                                             <p className={`font-semibold ${m.overdue > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-white'}`}>{money(m.amount)}</p>

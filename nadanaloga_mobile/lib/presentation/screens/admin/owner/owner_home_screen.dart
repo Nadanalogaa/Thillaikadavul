@@ -37,9 +37,14 @@ class _Month {
   final int? attendance;
   final Map<String, double> byMethod;
   final List<(String, double)> receivedFor;
+  final int? unpaidStudents, paidStudents;
 
   _Month(Map m)
       : period = '${m['period']}',
+        unpaidStudents =
+            m['unpaid_students'] == null ? null : _i(m['unpaid_students']),
+        paidStudents =
+            m['paid_students'] == null ? null : _i(m['paid_students']),
         byMethod = {
           for (final e in ((m['collected_by_method'] as Map?) ?? {}).entries)
             '${e.key}': _d(e.value)
@@ -80,8 +85,12 @@ class _Stats {
   final int? attendance;
   final Map<String, double> byMethod;
   final List<(String, double)> receivedFor;
+  // Student counts only make sense for one month.
+  final int? unpaidStudents, paidStudents;
   _Stats(List<_Month> rows)
-      : byMethod = _methods(rows),
+      : unpaidStudents = rows.length == 1 ? rows.first.unpaidStudents : null,
+        paidStudents = rows.length == 1 ? rows.first.paidStudents : null,
+        byMethod = _methods(rows),
         receivedFor = rows.length == 1 ? rows.first.receivedFor : const [],
         billed = rows.fold(0.0, (t, m) => t + m.billed),
         feeCollected = rows.fold(0.0, (t, m) => t + m.feeCollected),
@@ -831,6 +840,86 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         .join(' · ');
   }
 
+  /// Comparing: both periods side by side, row by row.
+  Widget _compareCard(_Period p, _Period cp, _Stats m, _Stats c) {
+    String money(double v) => _show ? _inr(v) : '₹•••';
+    const head = TextStyle(
+        fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.primary);
+    Widget row(String label, num? a, num? b,
+        {bool isMoney = false, bool pct = false, bool upIsBad = false}) {
+      String cell(num? v) => v == null
+          ? '—'
+          : isMoney
+              ? money(v.toDouble())
+              : pct
+                  ? '$v%'
+                  : '$v';
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: AppColors.divider))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+                child: Text(label,
+                    style: const TextStyle(
+                        fontSize: 12.5, color: AppColors.textSecondary))),
+            if (a != null && b != null)
+              _change(a, b, upIsBad: upIsBad, asCount: !isMoney),
+          ]),
+          const SizedBox(height: 4),
+          Row(children: [
+            Expanded(
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(cell(a),
+                        style: const TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.w700)))),
+            const SizedBox(width: 8),
+            Expanded(
+                child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(cell(b),
+                        style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.textSecondary)))),
+          ]),
+        ]),
+      );
+    }
+
+    return _card(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          Expanded(child: Text(p.label.toUpperCase(), style: head)),
+          const SizedBox(width: 8),
+          Expanded(
+              child: Text(cp.label.toUpperCase(),
+                  style: head.copyWith(color: AppColors.textSecondary))),
+        ]),
+        const SizedBox(height: 8),
+        row('Billed', m.billed, c.billed, isMoney: true),
+        row('Collected', m.feeCollected, c.feeCollected, isMoney: true),
+        row('Outstanding', math.max(0, m.billed - m.feeCollected),
+            math.max(0, c.billed - c.feeCollected),
+            isMoney: true, upIsBad: true),
+        row('Expenses', m.expenses, c.expenses, isMoney: true, upIsBad: true),
+        row('Profit', m.profit, c.profit, isMoney: true),
+        row('Students paid', m.paidStudents, c.paidStudents),
+        row('Students not paid', m.unpaidStudents, c.unpaidStudents,
+            upIsBad: true),
+        row('Active students', m.activeStudents, c.activeStudents),
+        row('New students', m.newStudents, c.newStudents),
+        row('Students left', m.leftStudents, c.leftStudents, upIsBad: true),
+        row('Attendance', m.attendance, c.attendance, pct: true),
+        row('Classes marked', m.classesMarked, c.classesMarked),
+      ]),
+    );
+  }
+
   void _openDues(String? month) => Navigator.of(context).push(MaterialPageRoute(
       builder: (_) =>
           OwnerDuesScreen(dues: _dues, show: _show, initialMonth: month)));
@@ -871,9 +960,14 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
           _money(m.billed),
           ch(
               (s) => s.billed,
-              _show
-                  ? 'Outstanding ${_inr(math.max(0, m.billed - m.feeCollected))}'
-                  : 'bills for ${p.label}')),
+              [
+                if (_show)
+                  'Outstanding ${_inr(math.max(0, m.billed - m.feeCollected))}',
+                if (m.unpaidStudents != null)
+                  '${m.unpaidStudents} student${m.unpaidStudents == 1 ? '' : 's'} not paid',
+                if (!_show && m.unpaidStudents == null) 'bills for ${p.label}',
+              ].join(' · '),
+              lines: 2)),
       _kpi(
           Icons.currency_rupee,
           AppColors.success,
@@ -881,10 +975,15 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
           _money(m.feeCollected),
           ch(
               (s) => s.feeCollected,
-              _methodLine(m.byMethod) ??
-                  (m.billed > 0
+              [
+                if (m.paidStudents != null)
+                  '${m.paidStudents} student${m.paidStudents == 1 ? '' : 's'} paid',
+                if (_methodLine(m.byMethod) != null) _methodLine(m.byMethod)!,
+                if (m.paidStudents == null && _methodLine(m.byMethod) == null)
+                  m.billed > 0
                       ? '${(m.feeCollected * 100 / m.billed).round()}% of billed'
-                      : 'of ${p.label} bills'),
+                      : 'of ${p.label} bills',
+              ].join(' · '),
               lines: 2)),
       _kpi(
           Icons.account_balance_wallet_outlined,
@@ -939,15 +1038,18 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         1, _courses.fold<int>(0, (a, x) => math.max(a, _i(x['students']))));
 
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      GridView.count(
-        crossAxisCount: 2,
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 1.35,
-        children: kpis,
-      ),
+      if (c != null && cp != null)
+        _compareCard(p, cp, m, c)
+      else
+        GridView.count(
+          crossAxisCount: 2,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 10,
+          crossAxisSpacing: 10,
+          childAspectRatio: 1.35,
+          children: kpis,
+        ),
       const SizedBox(height: 14),
       _card(
         title: 'Money, last 12 months',
@@ -1046,7 +1148,10 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           _money(_d(_dues['outstanding']), size: 26),
           const SizedBox(height: 2),
-          Text('from ${_i(_dues['students'])} students',
+          Text(
+              _dues['active_students'] != null
+                  ? '${_i(_dues['active_owing'])} of ${_i(_dues['active_students'])} students still owe · ${_i(_dues['active_students']) - _i(_dues['active_owing'])} fully paid'
+                  : 'from ${_i(_dues['students'])} students',
               style: const TextStyle(color: AppColors.textSecondary)),
           const SizedBox(height: 10),
           Container(
@@ -1071,7 +1176,7 @@ class _OwnerHomeScreenState extends State<OwnerHomeScreen> {
                 child: Row(children: [
                   Expanded(
                     child: Text(
-                        '${x['period']} · ${_i(x['students'])} students',
+                        '${x['period']}\n${_i(x['students'])} not paid${x['paid_students'] != null ? ' · ${_i(x['paid_students'])} paid' : ''}',
                         style: const TextStyle(fontSize: 13)),
                   ),
                   _money(_d(x['amount']),

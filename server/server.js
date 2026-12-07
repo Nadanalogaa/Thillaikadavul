@@ -3256,6 +3256,12 @@ async function startServer() {
                   -- period, and the ones of them that are paid.
                   (SELECT COALESCE(SUM(amount), 0) FROM invoices i WHERE i.billing_period = mm.period)::float AS billed,
                   (SELECT COALESCE(SUM(amount), 0) FROM invoices i WHERE i.billing_period = mm.period AND lower(i.status) = 'paid')::float AS fee_collected,
+                  -- Students of that month's bills: still owing something / fully paid.
+                  (SELECT count(DISTINCT i.student_id) FROM invoices i WHERE i.billing_period = mm.period
+                     AND lower(i.status) NOT IN ('paid', 'waived', 'cancelled', 'held'))::int AS unpaid_students,
+                  (SELECT count(DISTINCT i.student_id) FROM invoices i WHERE i.billing_period = mm.period AND lower(i.status) = 'paid'
+                     AND NOT EXISTS (SELECT 1 FROM invoices j WHERE j.billing_period = mm.period AND j.student_id = i.student_id
+                                     AND lower(j.status) NOT IN ('paid', 'waived', 'cancelled', 'held')))::int AS paid_students,
                   -- Collected split the way Fee Management splits it (by the bill's payment).
                   (SELECT COALESCE(json_object_agg(k, v), '{}'::json) FROM (
                      SELECT CASE WHEN pm.m = 'cash' THEN 'cash' WHEN pm.m IN ('razorpay', 'online') THEN 'online'
@@ -3372,8 +3378,18 @@ async function startServer() {
                 byStudent.set(r.student_id, s);
             }
             dues.by_month = [...byMonth.values()].sort((a, b) => String(b.sort).localeCompare(String(a.sort)))
-                .map(({ students, sort, ...m }) => ({ ...m, students: students.size }));
+                .map(({ students, sort, ...m }) => ({
+                    ...m, students: students.size,
+                    // How many have fully paid that month (null for months older than the 24 shown).
+                    paid_students: (months.find(x => x.period === m.period) || {}).paid_students ?? null,
+                }));
             dues.by_student = [...byStudent.values()].sort((a, b) => b.overdue - a.overdue || b.amount - a.amount);
+            // So the card can say "254 of 361 students still owe" (same "active
+            // student" rule as the Students list and Fee Management).
+            const activeIds = (await pool.query(
+                `SELECT id FROM users WHERE LOWER(TRIM(role)) = 'student' AND is_deleted = false AND (status IS NULL OR LOWER(status) = 'active')`)).rows.map(r => r.id);
+            dues.active_students = activeIds.length;
+            dues.active_owing = activeIds.filter(id => byStudent.has(id)).length;
 
             res.json({ months, teachers, courses, dues });
         } catch (error) {
