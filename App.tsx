@@ -140,6 +140,38 @@ function App() {
     fetchUserSession();
   }, []);
 
+  // The website and the app at /app share one sign-in cookie in a browser.
+  // Signing in to the app (or another tab) as someone else replaces this
+  // page's sign-in on the server, while the page still shows the old user, so
+  // every request then fails ("Forbidden"). Check on load and whenever the tab
+  // comes back, and ask for a fresh sign-in instead of showing broken pages.
+  const [sessionNotice, setSessionNotice] = useState('');
+  useEffect(() => {
+    if (!currentUser) return;
+    let stopped = false;
+    const check = async () => {
+      if (document.visibilityState === 'hidden') return;
+      try {
+        const r = await fetch('/api/session', { credentials: 'include' });
+        if (stopped || r.status >= 500) return;
+        const who = r.ok ? await r.json().catch(() => null) : null;
+        if (who && String(who.id) === String(currentUser.id)) return;
+        await logout();
+        setCurrentUser(null);
+        setSessionNotice(who
+          ? `You were signed out here because ${who.name || 'another account'} signed in on this browser (for example in the Nadanaloga app). Please sign in again.`
+          : 'Your sign-in has ended. Please sign in again.');
+        setLoginModalOpen(true);
+        navigate('/');
+      } catch { /* offline: try again later */ }
+    };
+    check();
+    const onShow = () => { if (document.visibilityState === 'visible') check(); };
+    document.addEventListener('visibilitychange', onShow);
+    window.addEventListener('focus', check);
+    return () => { stopped = true; document.removeEventListener('visibilitychange', onShow); window.removeEventListener('focus', check); };
+  }, [currentUser?.id]);
+
   // Scroll to top when route changes
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -147,6 +179,7 @@ function App() {
 
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user);
+    setSessionNotice('');
     setLoginModalOpen(false);
     setLoginEmail('');
     if (user.role === UserRole.Admin) {
@@ -252,6 +285,12 @@ function App() {
             onLogout={handleLogout}
             onLoginClick={() => setLoginModalOpen(true)}
           />
+        )}
+        {sessionNotice && (
+          <div className="flex items-start justify-between gap-3 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-900/30 dark:text-amber-200">
+            <span>{sessionNotice}</span>
+            <button type="button" onClick={() => setSessionNotice('')} className="shrink-0 font-medium underline">Dismiss</button>
+          </div>
         )}
         <main className="flex-grow">
           <Routes>
