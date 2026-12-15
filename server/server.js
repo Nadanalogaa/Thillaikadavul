@@ -2098,12 +2098,15 @@ async function startServer() {
         // Grade-based fees: a student's grade in each course.
         const gradeMapRes = await pool.query(`
             SELECT scg.student_id, scg.course_id, scg.grade_id, c.name AS course_name,
-                   g.name AS grade_name, ${STUDENT_FEE_SQL} AS monthly_fee, ${STUDENT_CURRENCY_SQL} AS currency, scg.created_at AS enrolled_at
+                   g.name AS grade_name, ${STUDENT_FEE_SQL} AS monthly_fee, ${STUDENT_CURRENCY_SQL} AS currency, scg.created_at AS enrolled_at,
+                   (SELECT MIN(x.created_at) FROM student_course_grades x WHERE x.student_id = scg.student_id) AS first_enrolled_at,
+                   EXISTS (SELECT 1 FROM invoices pi WHERE pi.student_id = scg.student_id AND pi.course_id = scg.course_id
+                              AND pi.charge_id IS NULL AND pi.billing_period <> $2) AS billed_before
             FROM student_course_grades scg LEFT JOIN users su ON su.id = scg.student_id
             LEFT JOIN courses c ON scg.course_id = c.id
             LEFT JOIN grades g ON scg.grade_id = g.id
             WHERE g.is_active = true AND ($1::int IS NULL OR scg.student_id = $1)
-        `, [only]);
+        `, [only, billingPeriod]);
         const gradeFeesByStudent = {};
         gradeMapRes.rows.forEach((r) => { (gradeFeesByStudent[r.student_id] = gradeFeesByStudent[r.student_id] || []).push(r); });
 
@@ -2206,10 +2209,19 @@ async function startServer() {
                     // a course partway through the month — its grade was set
                     // after the 1st — is billed for it from that day, like a
                     // joiner. Students who joined this month use the joiner rule.
+                    //
+                    // Only for a genuinely ADDITIONAL course. The grade's date is
+                    // when the office entered it, not when the student started: a
+                    // student whose first grade was entered late, or whose course
+                    // was taken off and put back, has been attending all month and
+                    // owes the full fee. So the course must come after an earlier
+                    // one of theirs, and must never have been billed before.
                     let courseTerms = terms;
-                    const added = gf.enrolled_at ? new Date(gf.enrolled_at) : null;
-                    const addedDay = added ? new Date(added.getFullYear(), added.getMonth(), added.getDate()) : null;
-                    if (addedDay && addedDay.getFullYear() === now.getFullYear() && addedDay.getMonth() === now.getMonth()
+                    const dayOnly = (v) => { const d = new Date(v); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+                    const addedDay = gf.enrolled_at ? dayOnly(gf.enrolled_at) : null;
+                    const firstDay = gf.first_enrolled_at ? dayOnly(gf.first_enrolled_at) : null;
+                    const additionalCourse = addedDay && firstDay && firstDay < addedDay && gf.billed_before !== true;
+                    if (additionalCourse && addedDay.getFullYear() === now.getFullYear() && addedDay.getMonth() === now.getMonth()
                         && addedDay.getDate() > 1 && (!joined || joined < monthFirst)) {
                         const weekAfter = new Date(addedDay.getFullYear(), addedDay.getMonth(), addedDay.getDate() + 7);
                         courseTerms = {
