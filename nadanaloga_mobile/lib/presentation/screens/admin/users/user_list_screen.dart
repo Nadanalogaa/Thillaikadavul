@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -41,11 +43,15 @@ class _UserListViewState extends State<_UserListView> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
+  Timer? _searchDebounce;
+
   void _loadUsers() {
+    if (!mounted) return;
     context.read<UserManagementBloc>().add(LoadUsers(
           roleFilter: _selectedRole,
           search: _searchController.text.trim().isEmpty
@@ -85,8 +91,19 @@ class _UserListViewState extends State<_UserListView> {
                 ),
                 contentPadding: const EdgeInsets.symmetric(vertical: 0),
               ),
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => _loadUsers(),
+              // Search while typing (a short pause after the last letter),
+              // not only when the keyboard's tick is pressed.
+              onChanged: (_) {
+                setState(() {});
+                _searchDebounce?.cancel();
+                _searchDebounce = Timer(
+                    const Duration(milliseconds: 350), _loadUsers);
+              },
+              textInputAction: TextInputAction.search,
+              onSubmitted: (_) {
+                _searchDebounce?.cancel();
+                _loadUsers();
+              },
             ),
           ),
 
