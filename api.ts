@@ -3090,7 +3090,8 @@ export const getEvents = async (limit?: number): Promise<Event[]> => {
       createdAt: new Date(event.created_at),
       createdBy: event.created_by,
       targetAudience: event.target_audience || [],
-      images: (event.event_images || event.images || []).map((img: any) => ({
+      // An event has one picture, kept in image_url.
+      images: event.image_url ? [{ url: event.image_url }] : (event.event_images || event.images || []).map((img: any) => ({
         id: String(img.id),
         url: img.image_url || img.url,
         caption: img.caption,
@@ -3250,9 +3251,9 @@ export const updateEvent = async (id: string, event: Partial<Event>): Promise<Ev
     if (event.isPublic !== undefined) updateData.is_public = event.isPublic;
     if ((event as any).isActive !== undefined) updateData.is_active = (event as any).isActive;
     if (event.description !== undefined) updateData.description = event.description;
-    if (event.images && event.images.length > 0) {
-      const first: any = event.images[0];
-      updateData.image_url = typeof first === 'string' ? first : first.url || null;
+    if (event.images !== undefined) {
+      const first: any = (event.images || [])[0];
+      updateData.image_url = !first ? null : typeof first === 'string' ? first : first.url || null;
     }
 
     const response = await fetch(`/api/events/${id}`, {
@@ -3706,7 +3707,7 @@ export const getStudentEvents = async (studentId: string): Promise<Event[]> => {
       location: event.location,
       createdBy: event.created_by,
       targetAudience: event.target_audience || [],
-      images: event.images || [], // Use the JSONB images field directly
+      images: event.image_url ? [{ url: event.image_url }] : (event.images || []),
       isActive: event.is_active,
       priority: event.priority,
       eventType: event.event_type,
@@ -3856,11 +3857,22 @@ export const getNotices = async (limit?: number): Promise<Notice[]> => {
       issuedAt: notice.issued_at ?? notice.created_at,
       priority: notice.priority || 'normal',
       expiryDate: notice.expiry_date ? String(notice.expiry_date).slice(0, 10) : null,
+      imageUrl: notice.image_url || null,
     }));
   } catch (error) {
     console.error('Error in getNotices:', error);
     return [];
   }
+};
+
+/** Upload a picture for a notice or an event; returns its address. */
+export const uploadPicture = async (file: File): Promise<string> => {
+  const form = new FormData();
+  form.append('image', file);
+  const res = await fetch('/api/admin/pictures', { method: 'POST', credentials: 'include', body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.url) throw new Error(data.message || 'Could not upload the picture.');
+  return data.url as string;
 };
 
 export const getAdminNotices = async (): Promise<Notice[]> => getNotices();
@@ -3875,6 +3887,7 @@ export const addNotice = async (notice: Omit<Notice, 'id'>): Promise<Notice> => 
         content: notice.content,
         priority: notice.priority || 'normal',
         expiry_date: notice.expiryDate || null,
+        image_url: notice.imageUrl || null,
         recipient_ids: (notice.recipientIds || []).map(Number).filter(n => !isNaN(n))
       })
     });
@@ -3939,6 +3952,7 @@ export const updateNotice = async (id: string, notice: Partial<Notice>): Promise
     if (notice.content !== undefined) updateData.content = notice.content;
     if (notice.priority !== undefined) updateData.priority = notice.priority;
     if (notice.expiryDate !== undefined) updateData.expiry_date = notice.expiryDate || null;
+    if (notice.imageUrl !== undefined) updateData.image_url = notice.imageUrl || null;
 
     const response = await fetch(`/api/notices/${id}`, {
       method: 'PUT',

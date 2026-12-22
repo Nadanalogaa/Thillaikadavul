@@ -9,6 +9,7 @@ import '../../../bloc/notice/notice_bloc.dart';
 import '../../../bloc/notice/notice_event.dart';
 import '../../../bloc/notice/notice_state.dart';
 import '../../../widgets/app_message.dart';
+import '../../../widgets/picture_field.dart';
 
 class NoticeFormScreen extends StatefulWidget {
   final int? noticeId;
@@ -28,6 +29,7 @@ class _NoticeFormScreenState extends State<NoticeFormScreen> {
   String? _selectedCategory;
   String? _selectedPriority;
   bool _loading = false;
+  String? _imageUrl;
 
   static const _categories = ['General', 'Academic', 'Administrative', 'Urgent'];
   static const _priorities = ['Low', 'Medium', 'High'];
@@ -53,6 +55,7 @@ class _NoticeFormScreenState extends State<NoticeFormScreen> {
           _contentController.text = notice.content ?? '';
           _selectedCategory = notice.category;
           _selectedPriority = notice.priority;
+          _imageUrl = notice.imageUrl;
         }
       }
     } catch (_) {}
@@ -76,6 +79,7 @@ class _NoticeFormScreenState extends State<NoticeFormScreen> {
           : _contentController.text.trim(),
       'category': _selectedCategory,
       'priority': _selectedPriority,
+      'image_url': _imageUrl,
     };
 
     if (widget.isEditing) {
@@ -167,6 +171,11 @@ class _NoticeFormScreenState extends State<NoticeFormScreen> {
                             .toList(),
                         onChanged: (v) =>
                             setState(() => _selectedPriority = v),
+                      ),
+                      const SizedBox(height: 16),
+                      PictureField(
+                        value: _imageUrl,
+                        onChanged: (u) => setState(() => _imageUrl = u),
                       ),
                       const SizedBox(height: 24),
                       BlocBuilder<NoticeBloc, NoticeState>(

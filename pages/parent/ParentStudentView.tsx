@@ -599,6 +599,9 @@ const ParentStudentView: React.FC<ParentStudentViewProps> = ({ parentUser }) => 
                     <p className={`text-xs mt-1 ${theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}`}>
                       {notice.content}
                     </p>
+                    {notice.imageUrl && (
+                      <a href={notice.imageUrl} target="_blank" rel="noreferrer"><img src={notice.imageUrl} alt="" loading="lazy" className="mt-2 max-h-56 w-full rounded-lg object-contain" /></a>
+                    )}
                     {notice.issuedAt && (
                       <p className={`text-xs mt-1 ${theme === 'dark' ? 'text-gray-500' : 'text-gray-500'}`}>
                         {new Date(notice.issuedAt).toLocaleDateString()}

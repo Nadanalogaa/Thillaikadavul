@@ -275,6 +275,9 @@ const TeacherEventsPage: React.FC = () => {
                                                 </div>
                                             </div>
                                             
+                                            {event.images && event.images[0]?.url && (
+                                                <a href={event.images[0].url} target="_blank" rel="noreferrer"><img src={event.images[0].url} alt="" loading="lazy" className="mb-4 max-h-56 w-full rounded-xl object-cover" /></a>
+                                            )}
                                             {event.description && (
                                                 <p className={`text-sm ${theme === 'dark' ? 'text-gray-300' : 'text-gray-600'} mb-6 line-clamp-3`}>
                                                     {event.description}

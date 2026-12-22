@@ -249,6 +249,9 @@ const NoticesPage: React.FC = () => {
                                             {notice.content}
                                         </p>
                                     </div>
+                                    {notice.imageUrl && (
+                                        <a href={notice.imageUrl} target="_blank" rel="noreferrer"><img src={notice.imageUrl} alt="" loading="lazy" className="mt-3 max-h-80 w-full rounded-xl object-contain" /></a>
+                                    )}
                                 </div>
                             </motion.div>
                         )) : (

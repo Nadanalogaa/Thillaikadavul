@@ -92,6 +92,7 @@ class ApiEndpoints {
   static const String instagramReels = '$apiPrefix/instagram/reels';
   static const String banners = '$apiPrefix/banners';
   static const String adminBanners = '$apiPrefix/admin/banners';
+  static const String adminPictures = '$apiPrefix/admin/pictures';
   static String adminBannerById(int id) => '$apiPrefix/admin/banners/$id';
   static const String householdFees = '$apiPrefix/household/fees';
   // Home dashboards: next class, attendance, notes, birthdays, what's coming up.

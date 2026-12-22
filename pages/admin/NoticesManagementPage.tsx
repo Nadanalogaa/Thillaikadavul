@@ -5,6 +5,7 @@ import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { useTheme } from '../../contexts/ThemeContext';
 import Modal from '../../components/Modal';
+import PictureField from '../../components/admin/PictureField';
 import ModalHeader from '../../components/ModalHeader';
 import SendContentNotificationModal from '../../components/admin/SendContentNotificationModal';
 import { isSuperAdmin } from '../../utils/adminRole';
@@ -20,6 +21,7 @@ const NoticeForm: React.FC<{ notice?: Partial<Notice>, onSave: (notice: Partial<
             content: notice?.content || '',
             priority: notice?.priority || 'normal',
             expiryDate: notice?.expiryDate ? String(notice.expiryDate).slice(0, 10) : '',
+            imageUrl: notice?.imageUrl || null,
         });
     }, [notice]);
 
@@ -57,6 +59,7 @@ const NoticeForm: React.FC<{ notice?: Partial<Notice>, onSave: (notice: Partial<
                     <p className="mt-1 text-xs text-gray-500">Families stop seeing it after this day.</p>
                 </div>
             </div>
+            <PictureField value={formData.imageUrl} onChange={url => setFormData(prev => ({ ...prev, imageUrl: url }))} />
             <div className="pt-4 flex justify-end">
                 <button type="submit" disabled={isLoading} className="btn-primary">
                     {isLoading ? 'Saving...' : 'Save Notice'}

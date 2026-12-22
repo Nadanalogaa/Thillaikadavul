@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/picture_field.dart';
+
 import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
@@ -85,34 +87,43 @@ class _NoticesListScreenState extends State<NoticesListScreen> {
                         itemBuilder: (context, i) {
                           final n = _items[i];
                           return Card(
-                            child: ListTile(
-                              leading: const CircleAvatar(
-                                backgroundColor: Color(0x1F4F46E5),
-                                child: Icon(Icons.campaign, color: AppColors.primary),
-                              ),
-                              title: Text(n.title, style: AppTextStyles.labelLarge),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (n.category != null && n.category!.isNotEmpty)
-                                    Text(n.category!,
-                                        style: AppTextStyles.caption
-                                            .copyWith(color: AppColors.primary)),
-                                  if (n.content != null && n.content!.isNotEmpty)
-                                    Text(n.content!,
-                                        maxLines: 3,
-                                        overflow: TextOverflow.ellipsis,
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(children: [
+                              ListTile(
+                                leading: const CircleAvatar(
+                                  backgroundColor: Color(0x1F4F46E5),
+                                  child: Icon(Icons.campaign,
+                                      color: AppColors.primary),
+                                ),
+                                title: Text(n.title,
+                                    style: AppTextStyles.labelLarge),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (n.category != null &&
+                                        n.category!.isNotEmpty)
+                                      Text(n.category!,
+                                          style: AppTextStyles.caption.copyWith(
+                                              color: AppColors.primary)),
+                                    if (n.content != null &&
+                                        n.content!.isNotEmpty)
+                                      Text(n.content!,
+                                          maxLines: 3,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTextStyles.caption.copyWith(
+                                              color: AppColors.textSecondary)),
+                                  ],
+                                ),
+                                trailing: (n.priority != null &&
+                                        n.priority!.isNotEmpty)
+                                    ? Text(n.priority!,
                                         style: AppTextStyles.caption.copyWith(
-                                            color: AppColors.textSecondary)),
-                                ],
+                                            color: _priorityColor(n.priority),
+                                            fontWeight: FontWeight.w600))
+                                    : null,
                               ),
-                              trailing: (n.priority != null && n.priority!.isNotEmpty)
-                                  ? Text(n.priority!,
-                                      style: AppTextStyles.caption.copyWith(
-                                          color: _priorityColor(n.priority),
-                                          fontWeight: FontWeight.w600))
-                                  : null,
-                            ),
+                              AttachedPicture(url: n.imageUrl),
+                            ]),
                           );
                         },
                       ),

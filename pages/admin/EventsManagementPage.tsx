@@ -10,24 +10,26 @@ import SendContentNotificationModal from '../../components/admin/SendContentNoti
 import { displayEmail } from '../../utils/displayEmail';
 import { isSuperAdmin } from '../../utils/adminRole';
 import { toast, toastError, confirmDialog } from '../../components/common/feedback';
+import PictureField from '../../components/admin/PictureField';
 
 const EventForm: React.FC<{ event?: Partial<Event>, onSave: (event: Partial<Event>) => Promise<void>, isLoading: boolean }> = ({ event, onSave, isLoading }) => {
     const [formData, setFormData] = useState<Partial<Event>>({});
-    const [imageFiles, setImageFiles] = useState<File[]>([]);
-    const [imagePreview, setImagePreview] = useState<string[]>([]);
+    const [imageUrl, setImageUrl] = useState<string | null>(null);
 
     useEffect(() => {
         setFormData({
             id: event?.id,
             title: event?.title || '',
             description: event?.description || '',
-            date: event?.date ? new Date(event.date).toISOString().split('T')[0] : '',
+            // Local day, not UTC: toISOString() showed an Indian date one day early.
+            date: event?.date ? (d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)(new Date(event.date)) : '',
             time: event?.time || '',
             location: event?.location || '',
             priority: event?.priority || 'Medium',
             eventType: event?.eventType || '',
             isActive: event?.isActive !== false,
         });
+        setImageUrl(event?.images?.[0]?.url || null);
     }, [event]);
 
     const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
@@ -39,46 +41,14 @@ const EventForm: React.FC<{ event?: Partial<Event>, onSave: (event: Partial<Even
         }
     };
 
-    const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const files = Array.from(e.target.files || []);
-        setImageFiles(files);
-
-        // Create preview URLs
-        const previews = files.map(file => URL.createObjectURL(file));
-        setImagePreview(previews);
-    };
-
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
-        
-        // Convert image files to base64
-        const processedImages = [];
-        if (imageFiles.length > 0) {
-            for (const file of imageFiles) {
-                try {
-                    const base64 = await new Promise<string>((resolve, reject) => {
-                        const reader = new FileReader();
-                        reader.onload = () => resolve(reader.result as string);
-                        reader.onerror = reject;
-                        reader.readAsDataURL(file);
-                    });
-                    processedImages.push({ 
-                        url: base64, 
-                        filename: file.name,
-                        caption: ''
-                    });
-                } catch (error) {
-                    console.error('Error processing image:', error);
-                    toast.warning(`Could not read the image ${file.name}; it was skipped.`);
-                }
-            }
-        }
-        
+
         const dataToSave = {
             ...formData,
             date: formData.date ? new Date(formData.date) : new Date(),
             targetAudience: ['Student'], // Default target audience since field is removed from UI
-            images: processedImages.length > 0 ? processedImages : event?.images || []
+            images: imageUrl ? [{ url: imageUrl }] : []
         };
         await onSave(dataToSave);
     };
@@ -125,17 +95,7 @@ const EventForm: React.FC<{ event?: Partial<Event>, onSave: (event: Partial<Even
                 <input name="location" value={formData.location} onChange={handleChange} className="form-input w-full" placeholder="e.g., Main Hall, Online, Classroom 1A" />
             </div>
 
-            <div>
-                <label className="form-label">Event Images (Optional)</label>
-                <input type="file" multiple accept="image/*" onChange={handleImageChange} className="form-input w-full" />
-                {imagePreview.length > 0 && (
-                    <div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-2">
-                        {imagePreview.map((preview, index) => (
-                            <img key={index} src={preview} alt={`Preview ${index + 1}`} className="w-20 h-20 object-cover rounded border" />
-                        ))}
-                    </div>
-                )}
-            </div>
+            <PictureField value={imageUrl} onChange={setImageUrl} label="Event picture (optional)" />
 
             <div className="flex items-center">
                 <input name="isActive" type="checkbox" checked={formData.isActive} onChange={handleChange} className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded" />

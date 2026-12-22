@@ -1536,7 +1536,7 @@ async function startServer() {
     const ADMIN_NOTIFY_EMAIL = process.env.ADMIN_NOTIFY_EMAIL || 'nadanaloga2026@gmail.com';
 
     // Send push notification via FCM (fire-and-forget)
-    const sendPushNotification = async (userId, title, body) => {
+    const sendPushNotification = async (userId, title, body, imageUrl = null) => {
         if (!firebaseMessaging) {
             console.log(`[Push] Firebase not configured, skipping push for user ${userId}`);
             return; // Firebase not configured, skip push
@@ -1565,12 +1565,14 @@ async function startServer() {
                 notification: {
                     title: title,
                     body: body,
+                    ...(imageUrl ? { imageUrl } : {}),
                 },
                 android: {
                     priority: 'high',
                     notification: {
                         sound: 'default',
                         channelId: 'nadanaloga_notifications',
+                        ...(imageUrl ? { imageUrl } : {}),
                     },
                 },
                 apns: {
@@ -1578,8 +1580,10 @@ async function startServer() {
                         aps: {
                             sound: 'default',
                             badge: 1,
+                            ...(imageUrl ? { 'mutable-content': 1 } : {}),
                         },
                     },
+                    ...(imageUrl ? { fcmOptions: { imageUrl } } : {}),
                 },
             });
 
@@ -1696,7 +1700,7 @@ async function startServer() {
     /** Whether this event may be emailed. Call before sending mail. */
     const emailAllowed = async (eventKey, title) => (await channelsFor(eventKey, title)).email;
 
-    const createNotificationForUser = (userId, title, message, type = 'Info', eventKey = null) => {
+    const createNotificationForUser = (userId, title, message, type = 'Info', eventKey = null, imageUrl = null) => {
         const validTypes = ['Info', 'Warning', 'Success', 'Error'];
         if (!validTypes.includes(type)) type = 'Info';
         (async () => {
@@ -1707,7 +1711,7 @@ async function startServer() {
                     [userId, title, message, type]
                 );
             }
-            if (ch.push) sendPushNotification(userId, title, message);
+            if (ch.push) sendPushNotification(userId, title, message, imageUrl);
         })().catch(error => {
             console.error(`[Notification] Failed for user ${userId}:`, error.message);
         });
@@ -10378,6 +10382,36 @@ Please review and approve this registration in the admin panel.`;
         });
     }
 
+    // --- Pictures for notices and events ------------------------------------
+    // The admin picks a picture in the notice or event form; it is uploaded
+    // here first and the form then saves the returned address as image_url.
+    const PICTURES_DIR = path.join(UPLOADS_DIR, 'pictures');
+    if (!fs.existsSync(PICTURES_DIR)) fs.mkdirSync(PICTURES_DIR, { recursive: true });
+    const uploadPicture = multer({
+        storage: multer.diskStorage({
+            destination: (req, file, cb) => cb(null, PICTURES_DIR),
+            filename: (req, file, cb) => cb(null, `${uuidv4()}${path.extname(file.originalname).toLowerCase()}`),
+        }),
+        // Photos only: an SVG can carry script, and a phone cannot show one in a notification.
+        fileFilter: (req, file, cb) => (['.png', '.jpg', '.jpeg', '.webp'].includes(path.extname(file.originalname).toLowerCase())
+            ? cb(null, true) : cb(new Error('The picture must be a PNG, JPG or WebP file.'), false)),
+        limits: { fileSize: 3 * 1024 * 1024 },
+    });
+    pool.query('ALTER TABLE notices ADD COLUMN IF NOT EXISTS image_url TEXT')
+        .catch(e => console.error('[Pictures] could not add notices.image_url:', e.message));
+    // Full address of an uploaded picture, for a push notification.
+    const pictureLink = (url) => {
+        const u = String(url || '').trim();
+        if (!u) return null;
+        if (/^https?:\/\//i.test(u)) return u;
+        return u.startsWith('/uploads/') ? `${String(process.env.PUBLIC_SITE_URL || 'https://nadanaloga.com').replace(/\/+$/, '')}${u}` : null;
+    };
+    app.post('/api/admin/pictures', ensureAdmin, (req, res) => uploadPicture.single('image')(req, res, (err) => {
+        if (err) return res.status(400).json({ message: err.code === 'LIMIT_FILE_SIZE' ? 'The picture is larger than 3 MB. Please use a smaller one.' : err.message });
+        if (!req.file) return res.status(400).json({ message: 'Please choose a picture.' });
+        res.status(201).json({ url: `/uploads/pictures/${req.file.filename}` });
+    }));
+
     app.get('/api/events', async (req, res) => {
         try {
             const { isPublic } = req.query;
@@ -10416,7 +10450,7 @@ Please review and approve this registration in the admin panel.`;
                     const msg = `You're invited to an upcoming event!\n\n🎉 Event: ${title}\n📅 Date: ${event_date || 'To be announced'}\n🕐 Time: ${event_time || 'To be announced'}\n📍 Location: ${location || 'To be announced'}\n\n${description ? `📝 Description:\n${description}` : ''}\n\nWe look forward to seeing you there!\n\nBest regards,\nNadanaloga Academy Team`;
                     for (const user of users) {
                         sendEmailBackground(user.email, user.name, `Event Invitation - ${title}`, msg);
-                        createNotificationForUser(user.id, 'New Event', `New event: "${title}" on ${event_date || 'TBA'}.`, 'Info');
+                        createNotificationForUser(user.id, 'New Event', `New event: "${title}" on ${event_date || 'TBA'}.`, 'Info', null, pictureLink(image_url));
                     }
                     console.log(`[Event] Sent event emails to ${users.length} users for "${title}"`);
                 } catch (e) {
@@ -10638,11 +10672,11 @@ Please review and approve this registration in the admin panel.`;
 
     app.post('/api/notices', ensureAdmin, async (req, res) => {
         try {
-            const { title, content, priority, expiry_date, recipient_ids } = req.body;
+            const { title, content, priority, expiry_date, recipient_ids, image_url } = req.body;
             const result = await pool.query(
-                `INSERT INTO notices (title, content, priority, expiry_date, recipient_ids)
-                 VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-                [title, content, priority || 'normal', expiry_date, recipient_ids || []]
+                `INSERT INTO notices (title, content, priority, expiry_date, recipient_ids, image_url)
+                 VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+                [title, content, priority || 'normal', expiry_date, recipient_ids || [], image_url || null]
             );
             res.status(201).json(result.rows[0]);
 
@@ -10656,7 +10690,7 @@ Please review and approve this registration in the admin panel.`;
                     const msg = `${priorityEmoji} Important Notice\n\n📢 ${title}\n\n${content}\n\n${expiry_date ? `⏰ Valid until: ${expiry_date}` : ''}\n\nPlease take note and log in to your portal for any required actions.\n\nBest regards,\nNadanaloga Academy Team`;
                     for (const user of users) {
                         sendEmailBackground(user.email, user.name, `Notice - ${title}`, msg);
-                        createNotificationForUser(user.id, 'New Notice', `${priorityEmoji} ${title}`, 'Info');
+                        createNotificationForUser(user.id, 'New Notice', `${priorityEmoji} ${title}`, 'Info', null, pictureLink(image_url));
                     }
                     console.log(`[Notice] Sent notice emails to ${users.length} users for "${title}"`);
                 } catch (e) {
@@ -10672,7 +10706,7 @@ Please review and approve this registration in the admin panel.`;
     app.put('/api/notices/:id', ensureAdmin, async (req, res) => {
         try {
             const { id } = req.params;
-            const row = await updateSentColumns('notices', id, req.body || {}, ['title', 'content', 'priority', 'expiry_date', 'recipient_ids', 'is_active']);
+            const row = await updateSentColumns('notices', id, req.body || {}, ['title', 'content', 'priority', 'expiry_date', 'recipient_ids', 'image_url', 'is_active']);
             const result = { rows: row ? [row] : [] };
             if (result.rows.length === 0) {
                 return res.status(404).json({ message: 'Notice not found' });

@@ -294,6 +294,14 @@ class ApiClient {
         : _dio.put(ApiEndpoints.adminBannerById(id), data: form);
   }
 
+  /// Upload a picture for a notice or an event; the reply has its `url`.
+  Future<Response> uploadPicture(Uint8List bytes, String filename) {
+    final form = FormData.fromMap({
+      'image': MultipartFile.fromBytes(bytes, filename: filename),
+    });
+    return _dio.post(ApiEndpoints.adminPictures, data: form);
+  }
+
   Future<Response> deleteBanner(int id) =>
       _dio.delete(ApiEndpoints.adminBannerById(id));
 

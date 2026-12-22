@@ -9,6 +9,7 @@ import '../../../bloc/event/event_bloc.dart';
 import '../../../bloc/event/event_event.dart';
 import '../../../bloc/event/event_state.dart';
 import '../../../widgets/app_message.dart';
+import '../../../widgets/picture_field.dart';
 
 class EventFormScreen extends StatefulWidget {
   final int? eventId;
@@ -31,6 +32,7 @@ class _EventFormScreenState extends State<EventFormScreen> {
   TimeOfDay? _eventTime;
   bool _isPublic = false;
   bool _loading = true;
+  String? _imageUrl;
 
   @override
   void initState() {
@@ -54,6 +56,7 @@ class _EventFormScreenState extends State<EventFormScreen> {
             _descriptionController.text = event.description ?? '';
             _locationController.text = event.location ?? '';
             _isPublic = event.isPublic;
+            _imageUrl = event.image;
             if (event.eventDate != null) {
               _eventDate = DateTime.tryParse(event.eventDate!);
             }
@@ -136,6 +139,7 @@ class _EventFormScreenState extends State<EventFormScreen> {
           ? null
           : _locationController.text.trim(),
       'is_public': _isPublic,
+      'image_url': _imageUrl,
     };
 
     if (widget.isEditing) {
@@ -246,6 +250,12 @@ class _EventFormScreenState extends State<EventFormScreen> {
                             'Make this event visible to everyone'),
                         value: _isPublic,
                         onChanged: (v) => setState(() => _isPublic = v),
+                      ),
+                      const SizedBox(height: 16),
+                      PictureField(
+                        label: 'Event picture (optional)',
+                        value: _imageUrl,
+                        onChanged: (u) => setState(() => _imageUrl = u),
                       ),
                       const SizedBox(height: 24),
 

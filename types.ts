@@ -477,6 +477,7 @@ export interface Notice {
   recipientIds?: string[];
   priority?: string; // 'normal' | 'medium' | 'high'
   expiryDate?: string | null; // YYYY-MM-DD; hidden from families after it
+  imageUrl?: string | null; // optional picture
 }
 
 // --- Fees: roster, cash collection, receipts ---

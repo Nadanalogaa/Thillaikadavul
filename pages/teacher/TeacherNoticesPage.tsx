@@ -376,6 +376,9 @@ const TeacherNoticesPage: React.FC = () => {
                                                         {notice.content}
                                                     </p>
                                                 )}
+                                                {notice.imageUrl && (
+                                                    <a href={notice.imageUrl} target="_blank" rel="noreferrer"><img src={notice.imageUrl} alt="" loading="lazy" className="mt-3 max-h-80 w-full rounded-xl object-contain" /></a>
+                                                )}
                                             </div>
                                         </div>
                                         

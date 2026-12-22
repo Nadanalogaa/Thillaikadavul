@@ -33,7 +33,7 @@ class EventModel {
       eventDate: json['event_date'] as String?,
       eventTime: json['event_time'] as String?,
       location: json['location'] as String?,
-      image: json['image'] as String?,
+      image: (json['image_url'] ?? json['image']) as String?,
       isActive: json['is_active'] ?? true,
       isPublic: json['is_public'] ?? false,
       createdAt: json['created_at'] as String?,
@@ -48,7 +48,7 @@ class EventModel {
       'event_date': eventDate,
       'event_time': eventTime,
       'location': location,
-      'image': image,
+      'image_url': image,
       'is_active': isActive,
       'is_public': isPublic,
     };

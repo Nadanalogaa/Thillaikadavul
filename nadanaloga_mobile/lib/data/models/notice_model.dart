@@ -7,6 +7,7 @@ class NoticeModel {
   final bool isActive;
   final String? createdAt;
   final String? updatedAt;
+  final String? imageUrl;
 
   const NoticeModel({
     required this.id,
@@ -17,6 +18,7 @@ class NoticeModel {
     this.isActive = true,
     this.createdAt,
     this.updatedAt,
+    this.imageUrl,
   });
 
   factory NoticeModel.fromJson(Map<String, dynamic> json) {
@@ -29,6 +31,7 @@ class NoticeModel {
       isActive: json['is_active'] ?? true,
       createdAt: json['created_at'] as String?,
       updatedAt: json['updated_at'] as String?,
+      imageUrl: json['image_url'] as String?,
     );
   }
 

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/picture_field.dart';
+
 import '../../../config/theme/app_colors.dart';
 import '../../../config/theme/app_text_styles.dart';
 import '../../../core/network/api_client.dart';
@@ -78,28 +80,35 @@ class _EventsListScreenState extends State<EventsListScreen> {
                             e.location,
                           ].where((s) => s != null && s.isNotEmpty).join(' · ');
                           return Card(
-                            child: ListTile(
-                              leading: const CircleAvatar(
-                                backgroundColor: Color(0x1F4F46E5),
-                                child: Icon(Icons.event, color: AppColors.primary),
+                            clipBehavior: Clip.antiAlias,
+                            child: Column(children: [
+                              ListTile(
+                                leading: const CircleAvatar(
+                                  backgroundColor: Color(0x1F4F46E5),
+                                  child: Icon(Icons.event,
+                                      color: AppColors.primary),
+                                ),
+                                title: Text(e.title,
+                                    style: AppTextStyles.labelLarge),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (when.isNotEmpty)
+                                      Text(when,
+                                          style: AppTextStyles.caption.copyWith(
+                                              color: AppColors.primary)),
+                                    if (e.description != null &&
+                                        e.description!.isNotEmpty)
+                                      Text(e.description!,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTextStyles.caption.copyWith(
+                                              color: AppColors.textSecondary)),
+                                  ],
+                                ),
                               ),
-                              title: Text(e.title, style: AppTextStyles.labelLarge),
-                              subtitle: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  if (when.isNotEmpty)
-                                    Text(when,
-                                        style: AppTextStyles.caption
-                                            .copyWith(color: AppColors.primary)),
-                                  if (e.description != null && e.description!.isNotEmpty)
-                                    Text(e.description!,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: AppTextStyles.caption.copyWith(
-                                            color: AppColors.textSecondary)),
-                                ],
-                              ),
-                            ),
+                              AttachedPicture(url: e.image),
+                            ]),
                           );
                         },
                       ),
