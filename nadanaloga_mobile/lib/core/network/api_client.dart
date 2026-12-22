@@ -267,6 +267,36 @@ class ApiClient {
     return _dio.get(ApiEndpoints.instagramReels);
   }
 
+  // --- Banners ---
+
+  /// The banners this login should see on its home screen.
+  Future<Response> getBanners() => _dio.get(ApiEndpoints.banners);
+
+  /// Every banner, for Admin → Banners.
+  Future<Response> getAdminBanners() => _dio.get(ApiEndpoints.adminBanners);
+
+  /// Create ([id] null) or change a banner. The picture is required for a new
+  /// one and optional when editing. Only the given [fields] are changed.
+  Future<Response> saveBanner({
+    int? id,
+    required Map<String, dynamic> fields,
+    Uint8List? imageBytes,
+    String? imageFilename,
+  }) {
+    final form = FormData.fromMap({
+      ...fields.map((k, v) => MapEntry(k, v is String ? v : '$v')),
+      if (imageBytes != null)
+        'image': MultipartFile.fromBytes(imageBytes,
+            filename: imageFilename ?? 'banner.jpg'),
+    });
+    return id == null
+        ? _dio.post(ApiEndpoints.adminBanners, data: form)
+        : _dio.put(ApiEndpoints.adminBannerById(id), data: form);
+  }
+
+  Future<Response> deleteBanner(int id) =>
+      _dio.delete(ApiEndpoints.adminBannerById(id));
+
   /// This month's household bill + per-student invoices for drilldown.
   Future<Response> getHouseholdFees() {
     return _dio.get(ApiEndpoints.householdFees);

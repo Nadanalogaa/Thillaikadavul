@@ -10,6 +10,7 @@ import 'di/injection_container.dart';
 import 'presentation/bloc/auth/auth_bloc.dart';
 import 'presentation/bloc/auth/auth_event.dart';
 import 'presentation/bloc/auth/auth_state.dart';
+import 'presentation/screens/home/banner_strip.dart';
 import 'presentation/widgets/update_gate.dart';
 
 class NadanalogaApp extends StatefulWidget {
@@ -86,7 +87,10 @@ class _NadanalogaAppState extends State<NadanalogaApp> {
             label: message.data['type'] == 'app_update' ? 'Update' : 'View',
             onPressed: () => message.data['type'] == 'app_update'
                 ? UpdateGate.updateRequested.value++
-                : _openFromNotification(notification.title),
+                : message.data['type'] == 'banner'
+                    ? _openBanner(
+                        int.tryParse('${message.data['banner_id']}') ?? 0)
+                    : _openFromNotification(notification.title),
           ),
         ),
       );
@@ -98,6 +102,12 @@ class _NadanalogaAppState extends State<NadanalogaApp> {
     // "A new version is ready": start the update instead of opening a list.
     if (message.data['type'] == 'app_update') {
       UpdateGate.updateRequested.value++;
+      return;
+    }
+    // A banner's notification opens that banner.
+    if (message.data['type'] == 'banner') {
+      Future.delayed(const Duration(milliseconds: 1500),
+          () => _openBanner(int.tryParse('${message.data['banner_id']}') ?? 0));
       return;
     }
     // Give a cold start a moment to sign in and build its first screen.
@@ -119,6 +129,18 @@ class _NadanalogaAppState extends State<NadanalogaApp> {
             ? '/teacher/notifications'
             : '/student/notifications';
     AppRouter.router?.push(base, extra: {'open': title ?? ''});
+  }
+
+  /// Shows the banner a notification was about, if this login may still see
+  /// it (it can have ended, or been turned off, since the notification).
+  Future<void> _openBanner(int id) async {
+    if (id <= 0 || _authBloc.state is! AuthAuthenticated) return;
+    final banners = await BannerStrip.load(sl<ApiClient>());
+    final match = banners.where((b) => b.id == id);
+    final context =
+        AppRouter.router?.routerDelegate.navigatorKey.currentContext;
+    if (match.isEmpty || context == null || !context.mounted) return;
+    await showBannerSheet(context, match.first);
   }
 
   @override

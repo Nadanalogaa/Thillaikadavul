@@ -90,6 +90,9 @@ class ApiEndpoints {
   // Household (one phone number = one household): members + this month's bill.
   static const String household = '$apiPrefix/household';
   static const String instagramReels = '$apiPrefix/instagram/reels';
+  static const String banners = '$apiPrefix/banners';
+  static const String adminBanners = '$apiPrefix/admin/banners';
+  static String adminBannerById(int id) => '$apiPrefix/admin/banners/$id';
   static const String householdFees = '$apiPrefix/household/fees';
   // Home dashboards: next class, attendance, notes, birthdays, what's coming up.
   static const String homeSummary = '$apiPrefix/home/summary';

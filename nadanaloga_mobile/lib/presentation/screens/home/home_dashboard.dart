@@ -10,6 +10,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/utils/fee_format.dart';
 import '../../../core/utils/home_view_pref_io.dart'
     if (dart.library.js_interop) '../../../core/utils/home_view_pref_web.dart';
+import '../../../data/models/banner_model.dart';
 import '../../../data/models/leave_request_model.dart';
 import '../../../data/models/notice_model.dart';
 import '../../../di/injection_container.dart';
@@ -35,6 +36,7 @@ import 'dashboard_parts.dart';
 import 'home_data.dart';
 import 'home_summary.dart';
 import 'home_widgets.dart';
+import 'banner_strip.dart';
 import 'instagram_reels.dart';
 import 'member_detail_screen.dart';
 import 'teacher_home_sections.dart';
@@ -88,6 +90,8 @@ class _HomeDashboardState extends State<HomeDashboard> {
   /// household; each can fail on its own without hiding the fees.
   FamilySummary? _family;
   InstagramFeed? _reels;
+  // The academy's banners for this login (Admin → Banners).
+  List<AppBanner> _banners = const [];
   // Home switcher: 'all', a child's id, or 'teach'. Remembered on the device.
   String _view = 'all';
   bool _familyFailed = false;
@@ -194,6 +198,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
     // Reels load on their own so a slow Instagram never holds up the home.
     InstagramFeed.load(api).then((f) {
       if (mounted) setState(() => _reels = f);
+    });
+    // Banners too: they appear when they arrive.
+    BannerStrip.load(api).then((b) {
+      if (mounted) setState(() => _banners = b);
     });
     final results = await Future.wait<Object?>([
       HomeData.load(api),
@@ -441,6 +449,10 @@ class _HomeDashboardState extends State<HomeDashboard> {
             onTap: () => _openMember(d, c.id),
           ),
         ),
+      if (_banners.isNotEmpty) ...[
+        BannerStrip(banners: _banners),
+        const SizedBox(height: 12),
+      ],
       if (showFamily && _reels != null && d.students.isNotEmpty) ...[
         InstagramReelsStrip(feed: _reels!),
         const SizedBox(height: 12),

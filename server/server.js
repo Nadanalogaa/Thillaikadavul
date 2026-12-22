@@ -1629,7 +1629,8 @@ async function startServer() {
         { key: 'content.material',         group: 'Academy news', label: 'New study material' },
         { key: 'content.grade_exam',       group: 'Academy news', label: 'Grade exam' },
         { key: 'content.holiday',          group: 'Academy news', label: 'Holiday announced', detail: 'When the admin adds or changes a school holiday.' },
-        { key: 'app.update_available',     group: 'App',          label: 'New app version is ready', detail: 'Push only, to Android phones still on an older version, when you raise the latest build in App update.' },
+        { key: 'content.banner',           group: 'Academy news', label: 'Banner (offers and announcements)', detail: 'Sent once for a banner that has "Send as notification" ticked, with its picture.' },
+        { key: 'app.update_available',    group: 'App',          label: 'New app version is ready', detail: 'Push only, to Android phones still on an older version, when you raise the latest build in App update.' },
     ];
     const NOTIFICATION_EVENT_KEYS = new Set(NOTIFICATION_EVENTS.map(e => e.key));
     // An event with no saved setting: in the app and as a push, not by email.
@@ -11936,6 +11937,298 @@ Please review and approve this registration in the admin panel.`;
         }
     });
 
+    // --- Banners -----------------------------------------------------------
+    // The academy's own announcements with a picture: a new course, a
+    // workshop, something to buy. Admin -> Banners creates them; families and
+    // teachers see them at the top of the app home, optionally only those of
+    // chosen courses, and optionally as one push notification with the picture.
+    const BANNERS_DIR = path.join(UPLOADS_DIR, 'banners');
+    if (!fs.existsSync(BANNERS_DIR)) fs.mkdirSync(BANNERS_DIR, { recursive: true });
+    const uploadBanner = multer({
+        storage: multer.diskStorage({
+            destination: (req, file, cb) => cb(null, BANNERS_DIR),
+            filename: (req, file, cb) => cb(null, `${uuidv4()}${path.extname(file.originalname).toLowerCase()}`),
+        }),
+        // Photos only: an SVG can carry script, and a phone cannot show one in a notification.
+        fileFilter: (req, file, cb) => (['.png', '.jpg', '.jpeg', '.webp'].includes(path.extname(file.originalname).toLowerCase())
+            ? cb(null, true) : cb(new Error('The banner must be a PNG, JPG or WebP picture.'), false)),
+        limits: { fileSize: 3 * 1024 * 1024 },
+    });
+    const bannerUpload = (req, res, next) => uploadBanner.single('image')(req, res, (err) => {
+        if (!err) return next();
+        res.status(400).json({ message: err.code === 'LIMIT_FILE_SIZE' ? 'The picture is larger than 3 MB. Please use a smaller one.' : err.message });
+    });
+    const PUBLIC_SITE_URL = String(process.env.PUBLIC_SITE_URL || 'https://nadanaloga.com').replace(/\/+$/, '');
+    const bannersReady = pool.query(`
+        CREATE TABLE IF NOT EXISTS banners (
+            id SERIAL PRIMARY KEY,
+            title TEXT NOT NULL,
+            body TEXT,
+            image_url TEXT NOT NULL,
+            link_url TEXT,
+            link_label TEXT,
+            course_ids INTEGER[] NOT NULL DEFAULT '{}',
+            show_families BOOLEAN NOT NULL DEFAULT true,
+            show_teachers BOOLEAN NOT NULL DEFAULT true,
+            starts_on DATE NOT NULL DEFAULT CURRENT_DATE,
+            ends_on DATE,
+            is_active BOOLEAN NOT NULL DEFAULT true,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            notify BOOLEAN NOT NULL DEFAULT false,
+            notified_at TIMESTAMPTZ,
+            notified_count INTEGER,
+            created_by INTEGER,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )`).catch(e => console.error('[Banners] could not create table:', e.message));
+
+    const bannerView = (b, today) => {
+        const day = (v) => (v ? toDateStr(parseLocalDate(v)) : null);
+        const starts = day(b.starts_on), ends = day(b.ends_on);
+        return {
+            id: b.id, title: b.title, body: b.body || '', image_url: b.image_url,
+            link_url: b.link_url || '', link_label: b.link_label || '',
+            course_ids: (b.course_ids || []).map(Number),
+            show_families: b.show_families, show_teachers: b.show_teachers,
+            starts_on: starts, ends_on: ends, is_active: b.is_active, sort_order: b.sort_order,
+            notify: b.notify, notified_at: b.notified_at, notified_count: b.notified_count,
+            // What the admin list says about it today.
+            state: !b.is_active ? 'off' : starts > today ? 'scheduled' : (ends && ends < today) ? 'ended' : 'live',
+        };
+    };
+    const LIVE_BANNER_SQL = `is_active = true AND starts_on <= $1::date AND (ends_on IS NULL OR ends_on >= $1::date)`;
+
+    // Read and check the admin's form. Returns { error } or the column values.
+    const readBannerForm = (body, { partial = false } = {}) => {
+        const out = {};
+        const has = (k) => body[k] !== undefined;
+        const text = (v, max) => String(v ?? '').trim().slice(0, max);
+        const bool = (v) => v === true || v === 'true' || v === '1' || v === 1;
+        const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null);
+        if (!partial || has('title')) {
+            out.title = text(body.title, 80);
+            if (!out.title) return { error: 'Give the banner a title.' };
+        }
+        if (!partial || has('body')) out.body = text(body.body, 200) || null;
+        if (!partial || has('link_url')) {
+            const link = text(body.link_url, 500);
+            if (link && !/^https?:\/\/\S+$/i.test(link)) return { error: 'The link must start with https:// or http://' };
+            out.link_url = link || null;
+        }
+        if (!partial || has('link_label')) out.link_label = text(body.link_label, 30) || null;
+        if (!partial || has('course_ids')) {
+            let ids = body.course_ids;
+            if (typeof ids === 'string') { try { ids = JSON.parse(ids); } catch { ids = ids.split(','); } }
+            out.course_ids = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
+        }
+        if (!partial || has('show_families')) out.show_families = has('show_families') ? bool(body.show_families) : true;
+        if (!partial || has('show_teachers')) out.show_teachers = has('show_teachers') ? bool(body.show_teachers) : true;
+        if (!partial || has('starts_on')) out.starts_on = date(body.starts_on) || todayIso();
+        if (!partial || has('ends_on')) out.ends_on = date(body.ends_on);
+        if (!partial || has('is_active')) out.is_active = has('is_active') ? bool(body.is_active) : true;
+        if (!partial || has('sort_order')) out.sort_order = Number.parseInt(body.sort_order, 10) || 0;
+        if (!partial || has('notify')) out.notify = has('notify') ? bool(body.notify) : false;
+        return out;
+    };
+
+    /**
+     * Send the one notification of each banner that asked for it and is live:
+     * a push with the picture, and a line in the app's notification list.
+     * One per household, however many children it has. Runs after a save and
+     * hourly, so a banner dated for later is announced on its first day.
+     */
+    const sendBannerNotifications = async () => {
+        await bannersReady;
+        const today = todayIso();
+        const due = (await pool.query(
+            `SELECT id FROM banners WHERE notify = true AND notified_at IS NULL AND ${LIVE_BANNER_SQL}`, [today])).rows;
+        for (const d of due) {
+            // Claim it first, so two runs cannot both send.
+            const b = (await pool.query(
+                'UPDATE banners SET notified_at = NOW() WHERE id = $1 AND notified_at IS NULL RETURNING *', [d.id])).rows[0];
+            if (!b) continue;
+            try {
+                const ch = await channelsFor('content.banner');
+                const courses = (b.course_ids || []).map(Number);
+                const people = new Set();
+                if (b.show_families) {
+                    const students = (await pool.query(
+                        `SELECT u.id FROM users u
+                          WHERE LOWER(TRIM(u.role)) = 'student' AND u.is_deleted = false AND (u.status IS NULL OR LOWER(u.status) = 'active')
+                            AND (cardinality($1::int[]) = 0
+                                 OR EXISTS (SELECT 1 FROM student_course_grades g WHERE g.student_id = u.id AND g.course_id = ANY($1::int[]))
+                                 OR EXISTS (SELECT 1 FROM batches bt WHERE bt.course_id = ANY($1::int[]) AND u.id = ANY(COALESCE(bt.student_ids, ARRAY[]::int[]))))`,
+                        [courses])).rows;
+                    for (const s of students) {
+                        const contact = await resolveFeeContact(s.id).catch(() => null);
+                        people.add(Number(contact?.userId || s.id));
+                    }
+                }
+                if (b.show_teachers) {
+                    const teachers = (await pool.query(
+                        `SELECT u.id FROM users u
+                          WHERE LOWER(TRIM(u.role)) = 'teacher' AND u.is_deleted = false AND (u.status IS NULL OR LOWER(u.status) = 'active')
+                            AND (cardinality($1::int[]) = 0
+                                 OR EXISTS (SELECT 1 FROM batches bt WHERE bt.teacher_id = u.id AND bt.course_id = ANY($1::int[])))`,
+                        [courses])).rows;
+                    for (const t of teachers) people.add(Number(t.id));
+                }
+                const ids = [...people];
+                const text = b.body || (b.link_label ? `${b.link_label} — tap to open` : 'Tap to see more.');
+                if (ch.in_app) {
+                    for (const id of ids) {
+                        await pool.query('INSERT INTO notifications (user_id, title, message, type) VALUES ($1, $2, $3, $4)',
+                            [id, b.title, text, 'Info']).catch(() => {});
+                    }
+                }
+                let sent = 0;
+                if (ch.push && firebaseMessaging && ids.length) {
+                    const tokens = (await pool.query(
+                        `SELECT DISTINCT fcm_token FROM user_fcm_tokens
+                          WHERE is_active = true
+                            AND (user_id = ANY($1::int[])
+                                 OR user_id IN (SELECT parent_id FROM users WHERE id = ANY($1::int[]) AND parent_id IS NOT NULL))`,
+                        [ids])).rows.map(r => r.fcm_token);
+                    const image = /^https?:\/\//i.test(b.image_url) ? b.image_url : `${PUBLIC_SITE_URL}${b.image_url}`;
+                    for (let i = 0; i < tokens.length; i += 500) {
+                        const chunk = tokens.slice(i, i + 500);
+                        const response = await firebaseMessaging.sendEachForMulticast({
+                            tokens: chunk,
+                            notification: { title: b.title, body: text, imageUrl: image },
+                            data: { type: 'banner', banner_id: String(b.id) },
+                            android: { priority: 'high', notification: { sound: 'default', channelId: 'nadanaloga_notifications', imageUrl: image } },
+                            apns: { payload: { aps: { sound: 'default', 'mutable-content': 1 } }, fcmOptions: { imageUrl: image } },
+                        });
+                        sent += response.successCount;
+                        response.responses.forEach((resp, idx) => {
+                            const code = resp.error && resp.error.code;
+                            if (code === 'messaging/invalid-registration-token' || code === 'messaging/registration-token-not-registered') {
+                                pool.query('UPDATE user_fcm_tokens SET is_active = false WHERE fcm_token = $1', [chunk[idx]]).catch(() => {});
+                            }
+                        });
+                    }
+                }
+                await pool.query('UPDATE banners SET notified_count = $1 WHERE id = $2', [ids.length, b.id]);
+                console.log(`[Banners] "${b.title}": told ${ids.length} people, push reached ${sent} phones`);
+            } catch (e) {
+                console.error(`[Banners] notification for #${b.id} failed:`, e.message);
+            }
+        }
+    };
+
+    // The banners this login should see, in the admin's order.
+    app.get('/api/banners', ensureAuthenticated, async (req, res) => {
+        try {
+            await bannersReady;
+            const today = todayIso();
+            const rows = (await pool.query(
+                `SELECT * FROM banners WHERE ${LIVE_BANNER_SQL} ORDER BY sort_order, id DESC LIMIT 20`, [today])).rows;
+            if (isAdminUser(req) || req.session.user.is_super_admin === true) return res.json(rows.map(b => bannerView(b, today)));
+            const me = req.session.user;
+            const { studentIds, profiles } = await householdFor(req);
+            const teacherIds = await teacherIdsFor(req);
+            const isTeacher = String(me.role || '').toLowerCase() === 'teacher' || profiles.some(p => p.role === 'Teacher');
+            const isFamily = studentIds.length > 0 || String(me.role || '').toLowerCase() === 'student';
+            const sIds = studentIds.length ? studentIds.map(Number) : [Number(me.id)];
+            const familyCourses = isFamily ? (await pool.query(
+                `SELECT course_id FROM student_course_grades WHERE student_id = ANY($1::int[])
+                 UNION SELECT course_id FROM batches WHERE student_ids && $1::int[]`, [sIds])).rows.map(r => Number(r.course_id)) : [];
+            const teacherCourses = isTeacher ? (await pool.query(
+                'SELECT DISTINCT course_id FROM batches WHERE teacher_id = ANY($1::int[])', [teacherIds])).rows.map(r => Number(r.course_id)) : [];
+            const forCourses = (b, mine) => !b.course_ids || b.course_ids.length === 0 || b.course_ids.some(c => mine.includes(Number(c)));
+            res.json(rows
+                .filter(b => (b.show_families && isFamily && forCourses(b, familyCourses))
+                    || (b.show_teachers && isTeacher && forCourses(b, teacherCourses)))
+                .map(b => bannerView(b, today)));
+        } catch (error) {
+            console.error('Error listing banners:', error);
+            res.json([]); // never break the home screen over a banner
+        }
+    });
+
+    app.get('/api/admin/banners', ensureAdmin, async (req, res) => {
+        try {
+            await bannersReady;
+            const today = todayIso();
+            const rows = (await pool.query('SELECT * FROM banners ORDER BY sort_order, id DESC')).rows;
+            res.json(rows.map(b => bannerView(b, today)));
+        } catch (error) {
+            console.error('Error listing banners:', error);
+            res.status(500).json({ message: 'Server error listing banners.' });
+        }
+    });
+
+    app.post('/api/admin/banners', ensureAdmin, bannerUpload, async (req, res) => {
+        try {
+            await bannersReady;
+            const f = readBannerForm(req.body || {});
+            const drop = () => { if (req.file) fs.unlink(req.file.path, () => {}); };
+            if (f.error) { drop(); return res.status(400).json({ message: f.error }); }
+            if (!req.file) return res.status(400).json({ message: 'Choose the banner picture.' });
+            if (f.ends_on && f.ends_on < f.starts_on) { drop(); return res.status(400).json({ message: 'The last day cannot be before the first day.' }); }
+            if (!f.show_families && !f.show_teachers) { drop(); return res.status(400).json({ message: 'Choose who sees it: families, teachers or both.' }); }
+            const row = (await pool.query(
+                `INSERT INTO banners (title, body, image_url, link_url, link_label, course_ids, show_families, show_teachers,
+                                      starts_on, ends_on, is_active, sort_order, notify, created_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING *`,
+                [f.title, f.body, `/uploads/banners/${req.file.filename}`, f.link_url, f.link_label, f.course_ids, f.show_families,
+                    f.show_teachers, f.starts_on, f.ends_on, f.is_active, f.sort_order, f.notify, req.session.user.id])).rows[0];
+            res.status(201).json(bannerView(row, todayIso()));
+            sendBannerNotifications().catch(e => console.error('[Banners] notify failed:', e.message));
+        } catch (error) {
+            console.error('Error creating banner:', error);
+            res.status(500).json({ message: 'Server error saving the banner.' });
+        }
+    });
+
+    app.put('/api/admin/banners/:id', ensureAdmin, bannerUpload, async (req, res) => {
+        try {
+            await bannersReady;
+            const before = (await pool.query('SELECT * FROM banners WHERE id = $1', [req.params.id])).rows[0];
+            const drop = () => { if (req.file) fs.unlink(req.file.path, () => {}); };
+            if (!before) { drop(); return res.status(404).json({ message: 'Banner not found.' }); }
+            const f = readBannerForm(req.body || {}, { partial: true });
+            if (f.error) { drop(); return res.status(400).json({ message: f.error }); }
+            const day = (v) => (v ? toDateStr(parseLocalDate(v)) : null);
+            const starts = f.starts_on !== undefined ? f.starts_on : day(before.starts_on);
+            const ends = f.ends_on !== undefined ? f.ends_on : day(before.ends_on);
+            if (ends && ends < starts) { drop(); return res.status(400).json({ message: 'The last day cannot be before the first day.' }); }
+            const fam = f.show_families !== undefined ? f.show_families : before.show_families;
+            const tea = f.show_teachers !== undefined ? f.show_teachers : before.show_teachers;
+            if (!fam && !tea) { drop(); return res.status(400).json({ message: 'Choose who sees it: families, teachers or both.' }); }
+            if (req.file) f.image_url = `/uploads/banners/${req.file.filename}`;
+            const cols = Object.keys(f);
+            if (!cols.length) return res.json(bannerView(before, todayIso()));
+            const row = (await pool.query(
+                `UPDATE banners SET ${cols.map((c, i) => `${c} = $${i + 1}`).join(', ')}, updated_at = NOW()
+                  WHERE id = $${cols.length + 1} RETURNING *`,
+                [...cols.map(c => f[c]), before.id])).rows[0];
+            if (req.file && before.image_url && before.image_url.startsWith('/uploads/banners/')) {
+                fs.unlink(path.join(BANNERS_DIR, path.basename(before.image_url)), () => {});
+            }
+            res.json(bannerView(row, todayIso()));
+            sendBannerNotifications().catch(e => console.error('[Banners] notify failed:', e.message));
+        } catch (error) {
+            console.error('Error updating banner:', error);
+            res.status(500).json({ message: 'Server error saving the banner.' });
+        }
+    });
+
+    app.delete('/api/admin/banners/:id', ensureAdmin, async (req, res) => {
+        try {
+            await bannersReady;
+            const row = (await pool.query('DELETE FROM banners WHERE id = $1 RETURNING image_url', [req.params.id])).rows[0];
+            if (!row) return res.status(404).json({ message: 'Banner not found.' });
+            if (row.image_url && row.image_url.startsWith('/uploads/banners/')) {
+                fs.unlink(path.join(BANNERS_DIR, path.basename(row.image_url)), () => {});
+            }
+            res.json({ message: 'Banner deleted.' });
+        } catch (error) {
+            console.error('Error deleting banner:', error);
+            res.status(500).json({ message: 'Server error deleting the banner.' });
+        }
+    });
+
     // --- FCM Token Management API Endpoints ---
     app.post('/api/fcm-tokens', async (req, res) => {
         try {
@@ -12621,6 +12914,10 @@ Please review and approve this registration in the admin panel.`;
         // Instagram reels: shortly after startup, then hourly.
         setTimeout(() => syncInstagram().catch(() => {}), 30 * 1000);
         setInterval(() => syncInstagram().catch(() => {}), 60 * 60 * 1000);
+
+        // Banners dated for later: announce each on its first day.
+        setTimeout(() => sendBannerNotifications().catch(() => {}), 45 * 1000);
+        setInterval(() => sendBannerNotifications().catch(() => {}), 60 * 60 * 1000);
     });
 }
 

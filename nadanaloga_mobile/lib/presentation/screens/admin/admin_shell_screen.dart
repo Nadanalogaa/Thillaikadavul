@@ -7,6 +7,7 @@ import '../../../di/injection_container.dart';
 import '../attendance/attendance_day_screen.dart';
 import '../attendance/compensation_screen.dart';
 import '../leave/leave_screen.dart';
+import 'banners/banners_screen.dart';
 import '../../widgets/more_menu.dart';
 import '../../../core/network/api_client.dart';
 import '../../bloc/auth/auth_event.dart';
@@ -356,6 +357,12 @@ class _MoreMenuScreenState extends State<_MoreMenuScreen> {
             title: 'Notices',
             subtitle: 'Announcements to families',
             onTap: () => context.push('/admin/notices'),
+          ),
+          MoreItem(
+            icon: Icons.photo_size_select_actual_outlined,
+            title: 'Banners',
+            subtitle: 'Picture announcements on the app home',
+            onTap: () => _open(const BannersScreen()),
           ),
         ]),
         MoreSection('Settings', [
