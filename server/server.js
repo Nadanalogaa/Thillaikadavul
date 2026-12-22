@@ -11800,6 +11800,14 @@ Please review and approve this registration in the admin panel.`;
     // of bills or a single bill), with the family and every bill it covers.
     app.get('/api/payment-proofs/pending', ensureAdmin, async (req, res) => {
         try {
+            // A screenshot left waiting for a bill that is already paid (or on
+            // leave) is closed quietly: there is nothing left to verify.
+            await pool.query(
+                `UPDATE invoice_payments ip SET status = 'superseded', updated_at = NOW(),
+                        notes = COALESCE(ip.notes || ' · ', '') || 'Bill already settled'
+                   FROM invoices i
+                  WHERE i.id = ip.invoice_id AND ip.status = 'submitted'
+                    AND LOWER(COALESCE(i.status, '')) IN ('paid', 'waived')`);
             const rows = (await pool.query(
                 `SELECT ip.id, ip.invoice_id, ip.amount, ip.transaction_id, ip.payment_date, ip.proof_url,
                         ip.submitted_at, ip.proof_group, i.course_name, i.billing_period, i.status AS invoice_status,
