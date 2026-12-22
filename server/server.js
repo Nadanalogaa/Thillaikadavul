@@ -4566,6 +4566,30 @@ Please review and approve this registration in the admin panel.`;
     });
 
     // Update user
+    // Before a phone number is changed: who already has the new number? One
+    // phone is one family, so saving it puts this person into that family
+    // (one login, one home screen, fees together). The forms ask first.
+    app.get('/api/users/:id/phone-family', ensureAdmin, async (req, res) => {
+        try {
+            const last10 = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+            const key = last10(req.query.phone);
+            if (key.length < 7) return res.json({ members: [] });
+            const me = (await pool.query('SELECT contact_number FROM users WHERE id = $1', [req.params.id])).rows[0];
+            if (!me) return res.status(404).json({ message: 'User not found' });
+            // Same number as now (however it is written): nothing changes.
+            if (last10(me.contact_number) === key) return res.json({ members: [] });
+            const members = (await pool.query(
+                `SELECT id, COALESCE(display_name, name) AS name, role, user_id FROM users
+                  WHERE is_deleted = false AND id <> $1
+                    AND RIGHT(regexp_replace(COALESCE(contact_number, ''), '\\D', '', 'g'), 10) = $2
+                  ORDER BY (LOWER(role) = 'student'), name`, [req.params.id, key])).rows;
+            res.json({ members });
+        } catch (error) {
+            console.error('Error checking phone family:', error);
+            res.status(500).json({ message: 'Server error checking the phone number.' });
+        }
+    });
+
     app.put('/api/users/:id', ensureAdmin, async (req, res) => {
         try {
             const { id } = req.params;

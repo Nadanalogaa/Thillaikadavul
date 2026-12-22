@@ -3865,6 +3865,17 @@ export const getNotices = async (limit?: number): Promise<Notice[]> => {
   }
 };
 
+/** People who already have this phone number (another family), before a number is changed. */
+export const getPhoneFamily = async (personId: number | string, phone: string): Promise<{ name: string; role: string; user_id: string | null }[]> => {
+  try {
+    const res = await fetch(`/api/users/${personId}/phone-family?phone=${encodeURIComponent(phone)}`, { credentials: 'include' });
+    if (!res.ok) return [];
+    return (await res.json()).members || [];
+  } catch {
+    return [];
+  }
+};
+
 /** Upload a picture for a notice or an event; returns its address. */
 export const uploadPicture = async (file: File): Promise<string> => {
   const form = new FormData();

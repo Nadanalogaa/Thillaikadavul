@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { FormModalShell, Section, Field, FieldGrid, PhotoPicker, inputClass, selectClass, textareaClass } from './FormModalShell';
 import { Person, getPerson, updatePerson, dateInput, isPlaceholderEmail, GradeOption, getStudentGrades, listGradeOptions, setStudentGrade } from '../../services/peopleAdminApi';
-import { resetPasswordToDefault } from '../../api';
+import { resetPasswordToDefault, getPhoneFamily } from '../../api';
 import { toast, toastError, confirmDialog } from '../common/feedback';
 import { AdminBatch, listBatches, listCourses, NamedItem, slotLines } from '../../services/batchAdminApi';
 
@@ -110,12 +110,27 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
         e.preventDefault();
         if (!person) return;
         if (!String(form.name || '').trim()) { setError('Name is required.'); return; }
+        // A number that already belongs to another family: ask before joining it.
+        let joined = false;
+        const newPhone = String(form.contact_number || '').trim();
+        if (newPhone && newPhone !== String(person.contact_number || '').trim()) {
+            const family = await getPhoneFamily(person.id, newPhone);
+            if (family.length) {
+                const who = family.map(m => `${m.name} (${m.role})`).join(', ');
+                const join = await confirmDialog({
+                    title: 'Add to this family?',
+                    message: `${newPhone} is already the number of ${who}. One phone number is one family: if you save, ${person.name} joins this family, with the same login, home screen and fees. Do you want to add ${person.name} to this family?`,
+                    confirmText: 'Yes, add to this family', danger: false });
+                if (!join) return;
+                joined = true;
+            }
+        }
         const ok = removedCourses.length
             ? await confirmDialog({
                 title: `Remove ${removedCourses.join(', ')}?`,
                 message: `${person.name}'s grade and batch place for ${removedCourses.length === 1 ? 'it' : 'them'} are removed and ${removedCourses.length === 1 ? 'it is' : 'they are'} not billed from next month. Bills already issued stay. Your other changes are saved too.`,
                 confirmText: 'Remove and save', danger: true })
-            : await confirmDialog({ title: `Save changes to ${person.name}?`, confirmText: 'Save changes', danger: false });
+            : joined || await confirmDialog({ title: `Save changes to ${person.name}?`, confirmText: 'Save changes', danger: false });
         if (!ok) return;
         setSaving(true); setError(null);
         const fields: Partial<Person> = { ...form };

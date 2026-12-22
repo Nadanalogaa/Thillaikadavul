@@ -125,10 +125,41 @@ class _EditUserScreenState extends State<EditUserScreen> {
       userData['date_of_joining'] = JoinDateField.format(_joinDate);
     }
 
-    if (!await AppMessage.confirm(context,
-        title: 'Save changes?',
-        message: 'Save changes to ${_nameController.text.trim()}?',
-        confirmLabel: 'Save')) {
+    // A number that already belongs to another family: ask before joining it.
+    final newPhone = _contactController.text.trim();
+    var askedFamily = false;
+    if (newPhone.isNotEmpty && newPhone != (_user?.contactNumber ?? '').trim()) {
+      var who = '';
+      try {
+        final r = await sl<ApiClient>().getPhoneFamily(widget.userId, newPhone);
+        final members = (r.data is Map ? (r.data as Map)['members'] : null);
+        if (members is List) {
+          who = members
+              .whereType<Map>()
+              .map((m) => '${m['name']} (${m['role']})')
+              .join(', ');
+        }
+      } catch (_) {/* the save itself still goes ahead */}
+      if (!mounted) return;
+      if (who.isNotEmpty) {
+        final name = _nameController.text.trim();
+        if (!await AppMessage.confirm(context,
+            title: 'Add to this family?',
+            message:
+                '$newPhone is already the number of $who. One phone number is one family: if you save, $name joins this family, with the same login, home screen and fees. Do you want to add $name to this family?',
+            confirmLabel: 'Yes, add to this family')) {
+          return;
+        }
+        askedFamily = true;
+      }
+    }
+    if (!mounted) return;
+
+    if (!askedFamily &&
+        !await AppMessage.confirm(context,
+            title: 'Save changes?',
+            message: 'Save changes to ${_nameController.text.trim()}?',
+            confirmLabel: 'Save')) {
       return;
     }
     if (!mounted) return;

@@ -105,6 +105,7 @@ class ApiEndpoints {
   // Grades (grade-based fees)
   static const String grades = '$apiPrefix/grades';
   static String gradeById(int id) => '$apiPrefix/grades/$id';
+  static String userPhoneFamily(int userId) => '$apiPrefix/users/$userId/phone-family';
   static String studentGrades(int studentId) => '$apiPrefix/students/$studentId/grades';
   static String studentGradeByCourse(int studentId, int courseId) =>
       '$apiPrefix/students/$studentId/grades/$courseId';

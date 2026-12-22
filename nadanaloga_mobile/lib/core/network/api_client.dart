@@ -243,6 +243,12 @@ class ApiClient {
     return _dio.delete(ApiEndpoints.gradeById(id));
   }
 
+  /// People who already have this phone number (another family).
+  Future<Response> getPhoneFamily(int userId, String phone) {
+    return _dio.get(ApiEndpoints.userPhoneFamily(userId),
+        queryParameters: {'phone': phone});
+  }
+
   Future<Response> getStudentGrades(int studentId) {
     return _dio.get(ApiEndpoints.studentGrades(studentId));
   }
