@@ -7721,6 +7721,8 @@ Please review and approve this registration in the admin panel.`;
                 `SELECT scg.id, scg.course_id, c.name AS course_name, scg.grade_id,
                         g.name AS grade_name, ${STUDENT_FEE_SQL} AS monthly_fee, ${STUDENT_CURRENCY_SQL} AS currency,
                         ${BATCH_FEE_SQL} AS batch_fee,
+                        -- The day this course was added for the student (its own start date).
+                        to_char(scg.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS started_on,
                         (SELECT sd.discount_percentage FROM student_discounts sd
                          WHERE sd.student_id = scg.student_id AND sd.course_id = scg.course_id AND sd.is_active = TRUE
                          ORDER BY CASE WHEN sd.discount_type = 'batch' THEN 1 ELSE 2 END, sd.discount_percentage DESC

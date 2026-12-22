@@ -47,6 +47,9 @@ class StudentGradeModel {
   final double discountPercentage;
   final double netAmount;
 
+  /// The day this course was added for the student (YYYY-MM-DD).
+  final String? startedOn;
+
   const StudentGradeModel({
     required this.id,
     this.courseId,
@@ -56,6 +59,7 @@ class StudentGradeModel {
     this.monthlyFee = 0,
     this.discountPercentage = 0,
     this.netAmount = 0,
+    this.startedOn,
   });
 
   bool get hasDiscount => discountPercentage > 0;
@@ -69,6 +73,7 @@ class StudentGradeModel {
       courseName: json['course_name'] as String?,
       gradeId: json['grade_id'] as int?,
       gradeName: json['grade_name'] as String?,
+      startedOn: json['started_on'] as String?,
       monthlyFee: fee,
       discountPercentage: pct,
       netAmount: json['net_amount'] != null

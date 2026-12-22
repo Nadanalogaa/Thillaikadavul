@@ -228,7 +228,14 @@ const StudentProfileViewPage: React.FC<{ studentId: string }> = ({ studentId }) 
                                     <tbody className={dark ? 'divide-y divide-gray-700' : 'divide-y divide-gray-100'}>
                                         {rows.map(r => (
                                             <tr key={r.name} className="align-top">
-                                                <td className={`whitespace-nowrap px-2 py-3 font-semibold ${strong}`}>{r.name}</td>
+                                                <td className={`whitespace-nowrap px-2 py-3 font-semibold ${strong}`}>
+                                                    {r.name}
+                                                    {r.grade?.started_on && (
+                                                        <div className={`text-xs font-normal ${muted}`} title="The day this course was added for the student">
+                                                            Course added {new Date(r.grade.started_on + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                                        </div>
+                                                    )}
+                                                </td>
                                                 <td className="px-2 py-3">
                                                     {r.course ? (
                                                         <select value={r.grade?.grade_id || ''} disabled={!!busy}

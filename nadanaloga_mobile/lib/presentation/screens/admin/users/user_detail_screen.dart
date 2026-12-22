@@ -588,6 +588,14 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
     );
   }
 
+  /// "\nCourse added 22 Dec 2026": the course's own start date.
+  String _addedOn(StudentGradeModel sg) {
+    final d = DateTime.tryParse(sg.startedOn ?? '');
+    if (d == null) return '';
+    const m = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    return '\nCourse added ${d.day} ${m[d.month - 1]} ${d.year}';
+  }
+
   Widget _gradesFeesCard(UserModel user) {
     final gross =
         _studentGrades.fold<double>(0, (s, g) => s + g.monthlyFee);
@@ -718,11 +726,11 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                     ? (sg.hasDiscount
                         ? Text(
                             '${sg.gradeName ?? 'Grade'} · ₹${sg.netAmount.toStringAsFixed(0)}/month '
-                            '(₹${sg.monthlyFee.toStringAsFixed(0)} − ${sg.discountPercentage.toStringAsFixed(0)}%)',
+                            '(₹${sg.monthlyFee.toStringAsFixed(0)} − ${sg.discountPercentage.toStringAsFixed(0)}%)${_addedOn(sg)}',
                             style: AppTextStyles.caption
                                 .copyWith(color: AppColors.success))
                         : Text(
-                            '${sg.gradeName ?? 'Grade'} · ₹${sg.monthlyFee.toStringAsFixed(0)}/month',
+                            '${sg.gradeName ?? 'Grade'} · ₹${sg.monthlyFee.toStringAsFixed(0)}/month${_addedOn(sg)}',
                             style: AppTextStyles.caption
                                 .copyWith(color: AppColors.primary)))
                     : Text('No grade assigned',
