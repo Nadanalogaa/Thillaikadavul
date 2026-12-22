@@ -178,7 +178,7 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
                                     <option value="">—</option><option value="Female">Female</option><option value="Male">Male</option><option value="Other">Other</option>
                                 </select>
                             </Field>
-                            <Field label="Joined on" span={2} htmlFor="p-doj" hint={isStudent ? 'A mid-month joiner is billed from this day.' : undefined}>
+                            <Field label="Joined on" span={2} htmlFor="p-doj" hint={isStudent ? 'The full month is billed whichever day they join.' : undefined}>
                                 <input id="p-doj" type="date" value={form.date_of_joining || ''} onChange={e => set('date_of_joining', e.target.value)} className={inputClass} />
                             </Field>
                         </FieldGrid>

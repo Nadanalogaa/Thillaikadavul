@@ -13,7 +13,7 @@ const RefundPolicyPage: React.FC = () => {
       title: 'Monthly fees',
       points: [
         'Fees are billed monthly for each course a student is enrolled in. Bills are generated on the 1st of every month and are due by the 10th.',
-        'A student who joins partway through a month pays only for the remaining days of that month (pro-rata).',
+        'A student who joins partway through a month pays the full fee for that month, whichever day they join.',
         'Fees can be paid online through UPI (Google Pay or PhonePe, processed securely by Razorpay) or in cash at the academy office. A receipt is issued for every payment.',
         'Fees are paid month by month; we do not accept payment in advance for future months.',
       ],

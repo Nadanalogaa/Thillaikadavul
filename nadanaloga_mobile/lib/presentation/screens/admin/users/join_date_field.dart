@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// "Date of joining" for a student: tap to pick. A mid-month joiner is billed
-/// from this day; a future date means no bill until then.
+/// "Date of joining" for a student: tap to pick. The full month is billed
+/// whichever day they join; a future date means no bill until then.
 class JoinDateField extends StatelessWidget {
   final DateTime? value;
   final ValueChanged<DateTime?> onChanged;
@@ -46,7 +46,7 @@ class JoinDateField extends StatelessWidget {
         decoration: const InputDecoration(
           labelText: 'Date of joining',
           prefixIcon: Icon(Icons.event),
-          helperText: 'A mid-month joiner is billed from this day.',
+          helperText: 'The full month is billed whichever day they join.',
           suffixIcon: Icon(Icons.edit_calendar_outlined),
         ),
         child: Text(value == null

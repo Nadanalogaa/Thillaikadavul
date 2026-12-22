@@ -2099,15 +2099,12 @@ async function startServer() {
         // Grade-based fees: a student's grade in each course.
         const gradeMapRes = await pool.query(`
             SELECT scg.student_id, scg.course_id, scg.grade_id, c.name AS course_name,
-                   g.name AS grade_name, ${STUDENT_FEE_SQL} AS monthly_fee, ${STUDENT_CURRENCY_SQL} AS currency, scg.created_at AS enrolled_at,
-                   (SELECT MIN(x.created_at) FROM student_course_grades x WHERE x.student_id = scg.student_id) AS first_enrolled_at,
-                   EXISTS (SELECT 1 FROM invoices pi WHERE pi.student_id = scg.student_id AND pi.course_id = scg.course_id
-                              AND pi.charge_id IS NULL AND pi.billing_period <> $2) AS billed_before
+                   g.name AS grade_name, ${STUDENT_FEE_SQL} AS monthly_fee, ${STUDENT_CURRENCY_SQL} AS currency, scg.created_at AS enrolled_at
             FROM student_course_grades scg LEFT JOIN users su ON su.id = scg.student_id
             LEFT JOIN courses c ON scg.course_id = c.id
             LEFT JOIN grades g ON scg.grade_id = g.id
             WHERE g.is_active = true AND ($1::int IS NULL OR scg.student_id = $1)
-        `, [only, billingPeriod]);
+        `, [only]);
         const gradeFeesByStudent = {};
         gradeMapRes.rows.forEach((r) => { (gradeFeesByStudent[r.student_id] = gradeFeesByStudent[r.student_id] || []).push(r); });
 
@@ -2194,10 +2191,13 @@ async function startServer() {
             if (joinedThisMonth) {
                 const weekAfter = new Date(joined.getFullYear(), joined.getMonth(), joined.getDate() + 7);
                 terms = {
-                    factor: (daysInMonth - joined.getDate() + 1) / daysInMonth,
+                    // Full month whatever the joining day (the academy's rule
+                    // since Dec 2026: no part-month fees). Only the dates move,
+                    // so the bill is not overdue the day it is made.
+                    factor: 1,
                     issueDate: toDateStr(joined),
                     dueDate: toDateStr(weekAfter > monthTenth ? weekAfter : monthTenth),
-                    proratedFrom: toDateStr(joined),
+                    proratedFrom: null,
                 };
             } else {
                 terms = { factor: 1, issueDate: toDateStr(monthFirst), dueDate: toDateStr(monthTenth), proratedFrom: null };
@@ -2206,30 +2206,24 @@ async function startServer() {
             if (gradeFees && gradeFees.length > 0) {
                 for (const gf of gradeFees) {
                     const label = `${gf.course_name || 'Course'} - ${gf.grade_name || 'Grade'}`;
-                    // An existing student (joined before this month) who takes up
-                    // a course partway through the month — its grade was set
-                    // after the 1st — is billed for it from that day, like a
-                    // joiner. Students who joined this month use the joiner rule.
-                    //
-                    // Only for a genuinely ADDITIONAL course. The grade's date is
-                    // when the office entered it, not when the student started: a
-                    // student whose first grade was entered late, or whose course
-                    // was taken off and put back, has been attending all month and
-                    // owes the full fee. So the course must come after an earlier
-                    // one of theirs, and must never have been billed before.
+                    // An existing student (joined before this month) whose course
+                    // was entered partway through the month — a new course, or a
+                    // grade set late — pays the full month for it like everyone
+                    // else. Only the dates move: issued the day it was entered and
+                    // due a week later, so the bill is not overdue the day it is
+                    // made. (The date a course was added is the grade's own date;
+                    // the profile's joining date is for the academy as a whole.)
                     let courseTerms = terms;
                     const dayOnly = (v) => { const d = new Date(v); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
                     const addedDay = gf.enrolled_at ? dayOnly(gf.enrolled_at) : null;
-                    const firstDay = gf.first_enrolled_at ? dayOnly(gf.first_enrolled_at) : null;
-                    const additionalCourse = addedDay && firstDay && firstDay < addedDay && gf.billed_before !== true;
-                    if (additionalCourse && addedDay.getFullYear() === now.getFullYear() && addedDay.getMonth() === now.getMonth()
+                    if (addedDay && addedDay.getFullYear() === now.getFullYear() && addedDay.getMonth() === now.getMonth()
                         && addedDay.getDate() > 1 && (!joined || joined < monthFirst)) {
                         const weekAfter = new Date(addedDay.getFullYear(), addedDay.getMonth(), addedDay.getDate() + 7);
                         courseTerms = {
-                            factor: (daysInMonth - addedDay.getDate() + 1) / daysInMonth,
+                            factor: 1,
                             issueDate: toDateStr(addedDay),
                             dueDate: toDateStr(weekAfter > monthTenth ? weekAfter : monthTenth),
-                            proratedFrom: toDateStr(addedDay),
+                            proratedFrom: null,
                         };
                     }
                     await createLine(s, label, gf.course_id, Number(gf.monthly_fee), gf.grade_id,
@@ -6250,6 +6244,8 @@ Please review and approve this registration in the admin panel.`;
                 : (Number(r.original_amount || r.amount) / (oldFactor || 1));
             if (!(monthly > 0)) continue;
             const joinedThere = joined && joined >= first && joined.getDate() > 1;
+            // Earlier months keep the part-month rule they were billed under;
+            // full-month-for-everyone applies to bills from Dec 2026 on.
             const factor = joinedThere ? (dim - joined.getDate() + 1) / dim : 1;
             const proratedFrom = joinedThere ? toDateStr(joined) : null;
             const base = round(monthly * factor);
@@ -6284,8 +6280,9 @@ Please review and approve this registration in the admin panel.`;
         let terms;
         if (joinedThisMonth) {
             const weekAfter = new Date(joined.getFullYear(), joined.getMonth(), joined.getDate() + 7);
-            terms = { factor: (daysInMonth - joined.getDate() + 1) / daysInMonth, issueDate: toDateStr(joined),
-                dueDate: toDateStr(weekAfter > monthTenth ? weekAfter : monthTenth), proratedFrom: toDateStr(joined) };
+            // No part-month fees (Dec 2026): full month, only the dates follow the joining day.
+            terms = { factor: 1, issueDate: toDateStr(joined),
+                dueDate: toDateStr(weekAfter > monthTenth ? weekAfter : monthTenth), proratedFrom: null };
         } else {
             terms = { factor: 1, issueDate: toDateStr(monthFirst), dueDate: toDateStr(monthTenth), proratedFrom: null };
         }
