@@ -134,6 +134,7 @@ const PersonEditModal: React.FC<Props> = ({ isOpen, personId, onClose, onSaved }
         if (!ok) return;
         setSaving(true); setError(null);
         const fields: Partial<Person> = { ...form };
+        if (joined) (fields as any).join_family = true;
         // A child's login address is a stand-in; it is not edited here.
         if (isStudent && isPlaceholderEmail(person.email)) {
             delete (fields as any).email;

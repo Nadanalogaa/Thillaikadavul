@@ -152049,7 +152049,8 @@ case 11:a5=B.c.H(i.a.a)
 s=13
 return A.h(A.eP(h,"Yes, add to this family",!1,A.e(m)+" is already the number of "+A.e(l)+". One phone number is one family: if you save, "+a5+" joins this family, with the same login, home screen and fees. Do you want to add "+a5+" to this family?","Add to this family?"),$async$xD)
 case 13:if(!a9){s=1
-break}case 12:s=4
+break}a2.p(0,"join_family",!0)
+case 12:s=4
 break
 case 5:a4=!1
 case 4:h=n.c

@@ -4609,6 +4609,30 @@ Please review and approve this registration in the admin panel.`;
                 delete userData.is_super_admin;   // never demote yourself by accident
             }
 
+            // "Yes, add to this family": the admin moved a student onto a number
+            // another family already uses. The child also leaves the old
+            // family's parent, or both families would see (and be notified
+            // about) the same child. The new parent is that number's adult
+            // login, else the parent of a child already on that number.
+            if (userData.join_family === true && userData.contact_number) {
+                const key = String(userData.contact_number).replace(/\D/g, '').slice(-10);
+                const me = (await pool.query('SELECT role, parent_id FROM users WHERE id = $1', [id])).rows[0];
+                if (me && String(me.role || '').toLowerCase() === 'student' && key.length >= 7) {
+                    const others = (await pool.query(
+                        `SELECT id, role, parent_id, is_primary FROM users
+                          WHERE is_deleted = false AND id <> $1
+                            AND RIGHT(regexp_replace(COALESCE(contact_number, ''), '\\D', '', 'g'), 10) = $2
+                          ORDER BY (LOWER(role) = 'parent') DESC, is_primary DESC NULLS LAST, id`, [id, key])).rows;
+                    const adult = others.find(o => String(o.role || '').toLowerCase() !== 'student' && String(o.role || '').toLowerCase() !== 'admin');
+                    const sibling = others.find(o => String(o.role || '').toLowerCase() === 'student' && o.parent_id);
+                    if (others.length) {
+                        userData.parent_id = adult ? adult.id : sibling ? sibling.parent_id : null;
+                        console.log(`[Users] ${id}: joined the family on …${key.slice(-4)} (parent ${userData.parent_id ?? 'none'}, was ${me.parent_id ?? 'none'})`);
+                    }
+                }
+            }
+            delete userData.join_family;
+
             // Overseas family: a 3-letter currency, or nothing for India.
             if (userData.billing_currency !== undefined) userData.billing_currency = normalizeCurrency(userData.billing_currency);
 

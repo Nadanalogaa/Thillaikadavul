@@ -151,6 +151,7 @@ class _EditUserScreenState extends State<EditUserScreen> {
           return;
         }
         askedFamily = true;
+        userData['join_family'] = true;
       }
     }
     if (!mounted) return;
