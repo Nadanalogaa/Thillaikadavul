@@ -5075,27 +5075,45 @@ Please review and approve this registration in the admin panel.`;
     // good, EXCEPT anyone with a payment on record: deleting them would also
     // delete their receipts and lower the money already counted as collected,
     // so those are kept and can only be deleted one at a time, knowingly.
+    const deleteFromTrash = async (req, onlyIds) => {
+        const trashed = (await pool.query(
+            `SELECT u.id,
+                    EXISTS (SELECT 1 FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id
+                             WHERE i.student_id = u.id AND p.status = 'approved') AS has_payments
+               FROM users u WHERE u.is_deleted = true
+                AND COALESCE(u.is_super_admin, false) = false
+                AND ($1::int[] IS NULL OR u.id = ANY($1::int[]))
+              ORDER BY u.parent_id NULLS LAST, u.id`, [onlyIds])).rows;
+        let deleted = 0, failed = 0;
+        const kept = trashed.filter(u => u.has_payments).length;
+        for (const u of trashed) {
+            if (u.has_payments) continue;
+            try { if (await permanentlyDeleteUser(u.id)) deleted++; }
+            catch (e) { failed++; console.error(`[Trash] could not delete ${u.id}:`, e.message); }
+        }
+        console.log(`[Trash] delete ${onlyIds ? 'selected' : 'all'} by ${req.session.user.id}: ${deleted} deleted, ${kept} kept (payments), ${failed} failed`);
+        return { deleted, kept_with_payments: kept, failed };
+    };
+    const idList = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
+
     app.delete('/api/users/trashed/all', ensureSuperAdmin, async (req, res) => {
         try {
-            const trashed = (await pool.query(
-                `SELECT u.id,
-                        EXISTS (SELECT 1 FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id
-                                 WHERE i.student_id = u.id AND p.status = 'approved') AS has_payments
-                   FROM users u WHERE u.is_deleted = true
-                    AND COALESCE(u.is_super_admin, false) = false
-                  ORDER BY u.parent_id NULLS LAST, u.id`)).rows;
-            let deleted = 0, failed = 0;
-            const kept = trashed.filter(u => u.has_payments).length;
-            for (const u of trashed) {
-                if (u.has_payments) continue;
-                try { if (await permanentlyDeleteUser(u.id)) deleted++; }
-                catch (e) { failed++; console.error(`[Trash] could not delete ${u.id}:`, e.message); }
-            }
-            console.log(`[Trash] delete all by ${req.session.user.id}: ${deleted} deleted, ${kept} kept (payments), ${failed} failed`);
-            res.json({ deleted, kept_with_payments: kept, failed });
+            res.json(await deleteFromTrash(req, null));
         } catch (error) {
             console.error('Error emptying trash:', error);
             res.status(500).json({ message: 'Server error emptying the trash.' });
+        }
+    });
+
+    // Trash -> Delete selected (super admin): the same rule, for the ticked ones only.
+    app.post('/api/users/trashed/delete-selected', ensureSuperAdmin, async (req, res) => {
+        try {
+            const ids = idList(req.body && req.body.ids);
+            if (!ids.length) return res.status(400).json({ message: 'Select at least one record.' });
+            res.json(await deleteFromTrash(req, ids));
+        } catch (error) {
+            console.error('Error deleting selected from trash:', error);
+            res.status(500).json({ message: 'Server error deleting the selected records.' });
         }
     });
 
@@ -10511,6 +10529,20 @@ Please review and approve this registration in the admin panel.`;
         } catch (error) {
             console.error('Error recording WhatsApp send:', error);
             res.status(500).json({ message: 'Server error recording WhatsApp send.' });
+        }
+    });
+
+    // Demo bookings -> Delete selected (super admin).
+    app.post('/api/demo-bookings/delete-selected', ensureSuperAdmin, async (req, res) => {
+        try {
+            const ids = [...new Set((Array.isArray(req.body && req.body.ids) ? req.body.ids : []).map(Number).filter(n => Number.isInteger(n) && n > 0))];
+            if (!ids.length) return res.status(400).json({ message: 'Select at least one booking.' });
+            const r = await pool.query('DELETE FROM demo_bookings WHERE id = ANY($1::int[]) RETURNING id', [ids]);
+            console.log(`[Demo] delete selected by ${req.session.user.id}: ${r.rowCount} bookings`);
+            res.json({ deleted: r.rowCount });
+        } catch (error) {
+            console.error('Error deleting selected demo bookings:', error);
+            res.status(500).json({ message: 'Server error deleting demo bookings.' });
         }
     });
 

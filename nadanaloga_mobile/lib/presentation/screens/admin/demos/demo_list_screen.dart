@@ -82,6 +82,35 @@ class _DemoListScreenState extends State<DemoListScreen> {
     if (mounted) bloc.add(LoadDemoBookings());
   }
 
+  Future<void> _deleteSelected() async {
+    final ids = _selected.toList();
+    final n = ids.length;
+    if (n == 0) return;
+    if (!await AppMessage.confirm(context,
+        title: 'Delete $n selected?',
+        message:
+            'The $n ticked demo booking${n == 1 ? '' : 's'} will be deleted. This cannot be undone. The others stay.',
+        confirmLabel: 'Delete $n selected',
+        danger: true)) {
+      return;
+    }
+    if (!mounted) return;
+    final bloc = context.read<DemoBookingBloc>();
+    try {
+      final r = await sl<ApiClient>().deleteSelectedDemoBookings(ids);
+      final deleted = r.data is Map ? (r.data as Map)['deleted'] : null;
+      if (mounted) {
+        AppMessage.success(context, '${deleted ?? n} demo bookings deleted');
+        _exitSelection();
+      }
+    } catch (_) {
+      if (mounted) {
+        AppMessage.error(context, 'Could not delete the selected bookings.');
+      }
+    }
+    bloc.add(LoadDemoBookings());
+  }
+
   Future<void> _deleteAll() async {
     final n = _bookings.length;
     if (!await AppMessage.confirm(context,
@@ -147,6 +176,12 @@ class _DemoListScreenState extends State<DemoListScreen> {
           onPressed: _toggleAll,
           child: Text(allSelected ? 'None' : 'All'),
         ),
+        if (isSuperAdminOf(context))
+          IconButton(
+            tooltip: 'Delete selected',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: _selected.isEmpty ? null : _deleteSelected,
+          ),
         IconButton(
           tooltip: 'Share selected',
           icon: const Icon(Icons.share),

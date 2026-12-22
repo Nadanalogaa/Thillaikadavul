@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import type { User } from '../../types';
-import { getTrashedUsers, restoreUser, deleteUserPermanently, emptyTrash } from '../../api';
+import { getTrashedUsers, restoreUser, deleteUserPermanently, emptyTrash, deleteSelectedFromTrash } from '../../api';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -32,6 +32,36 @@ const TrashPage: React.FC = () => {
     useEffect(() => {
         fetchData();
     }, [fetchData]);
+
+    const [selected, setSelected] = useState<Set<string>>(new Set());
+    const chosen = trashedUsers.filter(u => selected.has(u.id));
+    const allChosen = trashedUsers.length > 0 && chosen.length === trashedUsers.length;
+    const toggle = (id: string) => setSelected(prev => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id); else next.add(id);
+        return next;
+    });
+
+    const handleDeleteSelected = async () => {
+        const ids = chosen.map(u => u.id);
+        const n = ids.length;
+        if (!n) return;
+        if (!(await confirmDialog({
+            title: `Delete ${n} selected permanently?`,
+            message: `The ${n} ticked record${n === 1 ? '' : 's'} will be permanently deleted, with their bills and attendance. This CANNOT be undone. Anyone with a payment on record is kept, so money already collected stays in your accounts.`,
+            confirmText: `Delete ${n} permanently`,
+        }))) return;
+        try {
+            const r = await deleteSelectedFromTrash(ids);
+            setSelected(new Set());
+            await fetchData();
+            const kept = r.kept_with_payments ? ` ${r.kept_with_payments} kept because they have payments on record.` : '';
+            const failed = r.failed ? ` ${r.failed} could not be deleted.` : '';
+            toast.success(`${r.deleted} deleted permanently.${kept}${failed}`);
+        } catch (err) {
+            toastError(err, 'Could not delete the selected records.');
+        }
+    };
 
     const handleDeleteAll = async () => {
         const n = trashedUsers.length;
@@ -93,7 +123,18 @@ const TrashPage: React.FC = () => {
             />
 
                     {canDelete && !isLoading && trashedUsers.length > 0 && (
-                        <div className="mt-4 flex justify-end">
+                        <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                            <span className="mr-auto text-sm text-gray-500">
+                                {chosen.length > 0 ? `${chosen.length} of ${trashedUsers.length} selected` : 'Tick records to delete only those.'}
+                            </span>
+                            {chosen.length > 0 && (
+                                <>
+                                    <button onClick={() => setSelected(new Set())} className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">Clear</button>
+                                    <button onClick={handleDeleteSelected} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
+                                        Delete selected ({chosen.length})
+                                    </button>
+                                </>
+                            )}
                             <button onClick={handleDeleteAll} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
                                 Delete all ({trashedUsers.length})
                             </button>
@@ -108,6 +149,12 @@ const TrashPage: React.FC = () => {
                                 <table className="min-w-full divide-y divide-gray-200">
                                     <thead className="bg-gray-50">
                                         <tr>
+                                            {canDelete && (
+                                                <th scope="col" className="w-10 px-4 py-3">
+                                                    <input type="checkbox" aria-label="Select all" checked={allChosen}
+                                                        onChange={() => setSelected(allChosen ? new Set() : new Set(trashedUsers.map(u => u.id)))} />
+                                                </th>
+                                            )}
                                             <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
                                             <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Role</th>
                                             <th scope="col" className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Email</th>
@@ -117,7 +164,12 @@ const TrashPage: React.FC = () => {
                                     </thead>
                                     <tbody className="bg-white divide-y divide-gray-200">
                                         {trashedUsers.length > 0 ? trashedUsers.map((user) => (
-                                            <tr key={user.id} className="hover:bg-gray-50">
+                                            <tr key={user.id} className={selected.has(user.id) ? 'bg-red-50' : 'hover:bg-gray-50'}>
+                                                {canDelete && (
+                                                    <td className="w-10 px-4 py-4">
+                                                        <input type="checkbox" aria-label={`Select ${user.name}`} checked={selected.has(user.id)} onChange={() => toggle(user.id)} />
+                                                    </td>
+                                                )}
                                                 <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{user.name}</td>
                                                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{user.role}</td>
                                                 <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">{displayEmail(user)}</td>
@@ -129,7 +181,7 @@ const TrashPage: React.FC = () => {
                                             </tr>
                                         )) : (
                                             <tr>
-                                                <td colSpan={5} className="px-6 py-8 text-center text-sm text-gray-500">The trash is empty.</td>
+                                                <td colSpan={6} className="px-6 py-8 text-center text-sm text-gray-500">The trash is empty.</td>
                                             </tr>
                                         )}
                                     </tbody>

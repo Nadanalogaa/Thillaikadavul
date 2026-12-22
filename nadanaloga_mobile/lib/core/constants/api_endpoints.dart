@@ -28,6 +28,7 @@ class ApiEndpoints {
   /// A family edits one of its own members (name, DOB, school…; never phone/email).
   static String householdMember(int id) => '$apiPrefix/household/members/$id';
   static const String trashedUsers = '$apiPrefix/users/trashed/all';
+  static const String trashDeleteSelected = '$apiPrefix/users/trashed/delete-selected';
   static String restoreUser(int id) => '$apiPrefix/users/$id/restore';
   static String permanentDeleteUser(int id) => '$apiPrefix/users/$id/permanent';
   static String makeAdmin(int id) => '$apiPrefix/users/$id/make-admin';
@@ -166,6 +167,7 @@ class ApiEndpoints {
 
   // Demo Bookings
   static const String demoBookings = '$apiPrefix/demo-bookings';
+  static const String demoBookingsDeleteSelected = '$apiPrefix/demo-bookings/delete-selected';
   static String demoBookingById(int id) => '$apiPrefix/demo-bookings/$id';
   static String demoBookingWhatsAppSent(int id) =>
       '$apiPrefix/demo-bookings/$id/whatsapp-sent';

@@ -14,7 +14,7 @@ import {
   CheckSquare
 } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
-import { getDemoBookings, updateDemoBookingStatus, deleteDemoBooking, deleteAllDemoBookings, getDemoBookingStats, markDemoWhatsAppSent } from '../../api';
+import { getDemoBookings, updateDemoBookingStatus, deleteDemoBooking, deleteAllDemoBookings, deleteSelectedDemoBookings, getDemoBookingStats, markDemoWhatsAppSent } from '../../api';
 import { whatsAppNumber, ackMessage, confirmMessage, openWhatsApp, formatDemoDate, formatDemoTime } from '../../utils/demoWhatsApp';
 import type { DemoBooking } from '../../types';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
@@ -212,6 +212,26 @@ const DemoBookingsManagementPage: React.FC = () => {
   const selectedVisible = filteredBookings.filter(b => selectedIds.has(b.id));
   const allVisibleSelected = filteredBookings.length > 0 && selectedVisible.length === filteredBookings.length;
 
+  const handleDeleteSelected = async () => {
+    const ids = selectedVisible.map(b => b.id);
+    const n = ids.length;
+    if (!n) return;
+    if (!(await confirmDialog({
+      title: `Delete ${n} selected demo booking${n === 1 ? '' : 's'}?`,
+      message: `The ${n} ticked booking${n === 1 ? '' : 's'} will be deleted. This cannot be undone. The others stay.`,
+      confirmText: `Delete ${n} selected`,
+    }))) return;
+    try {
+      const deleted = await deleteSelectedDemoBookings(ids);
+      setBookings(prev => prev.filter(b => !ids.includes(b.id)));
+      setSelectedIds(new Set());
+      await fetchStats();
+      toast.success(`${deleted} demo booking${deleted === 1 ? '' : 's'} deleted`);
+    } catch (err) {
+      toastError(err, 'Could not delete the selected bookings.');
+    }
+  };
+
   const toggleSelected = (id: string) => {
     setSelectedIds(prev => {
       const next = new Set(prev);
@@ -372,7 +392,7 @@ const DemoBookingsManagementPage: React.FC = () => {
               <div className={`text-sm flex-1 ${muted}`}>
                 {selectedVisible.length > 0
                   ? `${selectedVisible.length} of ${filteredBookings.length} selected`
-                  : 'Tick bookings to share only those, or share them all.'}
+                  : (canDelete ? 'Tick bookings to share or delete only those.' : 'Tick bookings to share only those, or share them all.')}
               </div>
               <div className="flex flex-wrap gap-2">
                 {selectedVisible.length > 0 && (
@@ -383,6 +403,14 @@ const DemoBookingsManagementPage: React.FC = () => {
                     }`}
                   >
                     Clear
+                  </button>
+                )}
+                {canDelete && selectedVisible.length > 0 && (
+                  <button
+                    onClick={handleDeleteSelected}
+                    className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium bg-red-600 text-white hover:bg-red-700 transition-colors"
+                  >
+                    Delete selected ({selectedVisible.length})
                   </button>
                 )}
                 <button

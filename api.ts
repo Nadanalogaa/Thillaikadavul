@@ -4306,6 +4306,28 @@ export const deleteAllDemoBookings = async (): Promise<number> => {
   return Number(data.deleted || 0);
 };
 
+/** Super admin: delete the ticked demo bookings. Returns how many went. */
+export const deleteSelectedDemoBookings = async (ids: string[]): Promise<number> => {
+  const res = await fetch('/api/demo-bookings/delete-selected', {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids: ids.map(Number) }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'Could not delete the demo bookings.');
+  return Number(data.deleted || 0);
+};
+
+/** Super admin: permanently delete the ticked records in the trash. People with payments on record are kept. */
+export const deleteSelectedFromTrash = async (ids: string[]): Promise<{ deleted: number; kept_with_payments: number; failed: number }> => {
+  const res = await fetch('/api/users/trashed/delete-selected', {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids: ids.map(Number) }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'Could not delete the selected records.');
+  return data;
+};
+
 /** Super admin: empty the trash. People with payments on record are kept. */
 export const emptyTrash = async (): Promise<{ deleted: number; kept_with_payments: number; failed: number }> => {
   const res = await fetch('/api/users/trashed/all', { method: 'DELETE', credentials: 'include' });

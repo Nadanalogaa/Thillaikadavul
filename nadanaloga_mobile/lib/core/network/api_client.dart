@@ -189,6 +189,11 @@ class ApiClient {
     return _dio.delete(ApiEndpoints.userById(id));
   }
 
+  /// Super admin: permanently delete the ticked records in the trash.
+  Future<Response> deleteSelectedFromTrash(List<int> ids) {
+    return _dio.post(ApiEndpoints.trashDeleteSelected, data: {'ids': ids});
+  }
+
   /// Super admin: empty the trash (people with payments on record are kept).
   Future<Response> emptyTrash() {
     return _dio.delete(ApiEndpoints.trashedUsers);
@@ -1111,6 +1116,12 @@ class ApiClient {
   }
 
   // --- Demo Bookings API ---
+
+  /// Super admin: delete the ticked demo bookings.
+  Future<Response> deleteSelectedDemoBookings(List<int> ids) {
+    return _dio.post(ApiEndpoints.demoBookingsDeleteSelected,
+        data: {'ids': ids});
+  }
 
   /// Super admin: delete every demo booking.
   Future<Response> deleteAllDemoBookings() {
