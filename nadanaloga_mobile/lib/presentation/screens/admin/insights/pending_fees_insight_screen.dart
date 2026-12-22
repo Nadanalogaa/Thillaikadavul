@@ -194,7 +194,7 @@ class _PendingFeesInsightScreenState extends State<PendingFeesInsightScreen> {
                 children: [
                   if (d.overdue > 0)
                     InsightChip(
-                        'Overdue ${FeeFormat.rupees(d.overdue)} · ${d.overdueStudents}',
+                        'Of this, overdue ${FeeFormat.rupees(d.overdue)} · ${d.overdueStudents}',
                         color: AppColors.error,
                         icon: Icons.warning_amber_rounded),
                   if (d.verifyingBills > 0)
@@ -202,7 +202,7 @@ class _PendingFeesInsightScreenState extends State<PendingFeesInsightScreen> {
                         color: AppColors.info, icon: Icons.image_outlined),
                   if (d.olderDue > 0)
                     InsightChip(
-                        'Older bills ${FeeFormat.rupees(d.olderDue)} (${d.olderBills})',
+                        'Earlier months ${FeeFormat.rupees(d.olderDue)} (${d.olderBills} bills)',
                         color: AppColors.warning,
                         icon: Icons.history),
                 ],

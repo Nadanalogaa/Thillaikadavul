@@ -5333,6 +5333,57 @@ Please review and approve this registration in the admin panel.`;
     // month's status — so nobody is invisible just because they have no bill.
     const billDateStr = (v) => (v ? toDateStr(parseLocalDate(v)) : null);
 
+    // Students with unpaid bills in two or more months (any months, whatever
+    // month the office is looking at): the ones who keep not paying.
+    const feeArrears = async () => {
+        const unpaid = (await pool.query(`
+            SELECT i.student_id, i.billing_period, i.amount::float AS amount, i.due_date,
+                   COALESCE(u.display_name, u.name) AS name, u.user_id, u.contact_number AS phone, pu.name AS parent_name,
+                   (u.is_deleted OR (u.status IS NOT NULL AND LOWER(u.status) <> 'active')) AS inactive
+              FROM invoices i
+              JOIN users u ON u.id = i.student_id
+              LEFT JOIN users pu ON pu.id = u.parent_id
+             WHERE LOWER(COALESCE(i.status, '')) NOT IN ('paid', 'waived', 'cancelled', 'held') AND i.amount > 0`)).rows;
+        // "December 2026" -> 2026 * 12 + 11, so months sort and can be counted in a row.
+        const monthIndex = (p) => {
+            const [m, y] = String(p || '').split(' ');
+            const mi = MONTH_NAMES.indexOf(m);
+            return mi < 0 || !Number(y) ? null : Number(y) * 12 + mi;
+        };
+        const byStudent = new Map();
+        for (const r of unpaid) {
+            const idx = monthIndex(r.billing_period);
+            if (idx == null) continue;
+            const s = byStudent.get(r.student_id) || {
+                student_id: Number(r.student_id), name: r.name, user_id: r.user_id, phone: r.phone, parent_name: r.parent_name,
+                inactive: !!r.inactive, amount: 0, bills: 0, idx: new Map(), oldest_due: null,
+            };
+            s.amount += Number(r.amount || 0); s.bills++;
+            s.idx.set(idx, r.billing_period);
+            const due = r.due_date ? billDateStr(r.due_date) : null;
+            if (due && (!s.oldest_due || due < s.oldest_due)) s.oldest_due = due;
+            byStudent.set(r.student_id, s);
+        }
+        const list = [...byStudent.values()].filter(s => s.idx.size >= 2);
+        const lastPaid = new Map();
+        if (list.length) {
+            for (const r of (await pool.query(`
+                SELECT i.student_id, MAX(p.paid_at) AS paid_at
+                  FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id
+                 WHERE p.status = 'approved' AND p.reversed_at IS NULL AND i.student_id = ANY($1::int[])
+                 GROUP BY 1`, [list.map(s => s.student_id)])).rows) lastPaid.set(Number(r.student_id), r.paid_at);
+        }
+        const students = list.map(({ idx, ...s }) => {
+            const keys = [...idx.keys()].sort((a, b) => a - b);
+            // Months in a row, counting back from the latest unpaid month.
+            let run = 1;
+            for (let k = keys.length - 1; k > 0 && keys[k] - keys[k - 1] === 1; k--) run++;
+            return { ...s, months: keys.map(k => idx.get(k)), month_count: keys.length, in_a_row: run,
+                last_paid_at: lastPaid.get(s.student_id) || null };
+        }).sort((a, b) => b.month_count - a.month_count || b.amount - a.amount);
+        return { students, count: students.length, amount: students.reduce((t, s) => t + s.amount, 0) };
+    };
+
     app.get('/api/fees/roster', ensureAdmin, async (req, res) => {
         try {
             const now = new Date();
@@ -5486,7 +5537,7 @@ Please review and approve this registration in the admin panel.`;
             const filtered = !statusFilter ? rows
                 : statusFilter === 'screenshot' ? rows.filter(r => r.screenshot)
                 : rows.filter(r => r.status === statusFilter);
-            res.json({ period, today: todayStr, summary, rows: filtered });
+            res.json({ period, today: todayStr, summary, rows: filtered, arrears: await feeArrears() });
         } catch (error) {
             console.error('Error building fees roster:', error);
             res.status(500).json({ message: 'Server error loading fees.' });
@@ -9830,10 +9881,15 @@ Please review and approve this registration in the admin panel.`;
                 `SELECT i.id, i.student_id, i.amount, LOWER(COALESCE(i.status, '')) AS status, i.billing_period,
                         to_char(i.due_date, 'YYYY-MM-DD') AS due_date,
                         EXISTS (SELECT 1 FROM invoice_payments p WHERE p.invoice_id = i.id AND p.status = 'submitted') AS verifying
-                   FROM invoices i WHERE i.student_id = ANY($1::int[])`, [students.map(st => Number(st.id))])).rows;
+                   FROM invoices i`)).rows;
+            // Every bill counts, also of a student who has since left: the same
+            // bills Fee Management adds up, so the two screens show one figure.
+            // "due" and "overdue" are this month's; earlier months are "older_due".
             const fees = { period, billed: 0, collected: 0, due: 0, due_students: 0, overdue: 0, overdue_students: 0,
-                verifying: 0, verifying_bills: 0, older_due: 0, older_bills: 0 };
+                verifying: 0, verifying_bills: 0, older_due: 0, older_bills: 0, older_students: 0,
+                total_due: 0, owing_students: 0 };
             const owing = new Map();
+            const dueNow = new Set(), overdueNow = new Set(), olderOwing = new Set();
             for (const i of inv) {
                 const amt = Number(i.amount || 0);
                 const paid = i.status === 'paid';
@@ -9842,17 +9898,31 @@ Please review and approve this registration in the admin panel.`;
                 // Paid, or waived (on leave: nothing to collect).
                 if (paid || i.status === 'waived') continue;
                 if (i.verifying) { fees.verifying += amt; fees.verifying_bills++; }
-                if (thisMonth) fees.due += amt; else { fees.older_due += amt; fees.older_bills++; }
                 const overdue = !!(i.due_date && i.due_date < today);
-                if (overdue) fees.overdue += amt;
+                if (thisMonth) {
+                    fees.due += amt; dueNow.add(i.student_id);
+                    if (overdue) { fees.overdue += amt; overdueNow.add(i.student_id); }
+                } else { fees.older_due += amt; fees.older_bills++; olderOwing.add(i.student_id); }
                 const o = owing.get(i.student_id) || { amount: 0, overdue_amount: 0, bills: 0, verifying: 0 };
                 o.amount += amt; o.bills++; if (overdue) o.overdue_amount += amt; if (i.verifying) o.verifying += amt;
                 owing.set(i.student_id, o);
             }
-            const pendingFees = [...owing.entries()].map(([sid, o]) => ({ ...who(sid), ...o })).filter(x => x.student_id)
+            // Names of students who owe but are no longer active.
+            const gone = [...owing.keys()].filter(sid => !byId.has(Number(sid)));
+            const goneById = new Map(!gone.length ? [] : (await pool.query(
+                `SELECT u.id, COALESCE(u.display_name, u.name) AS name, u.user_id, u.contact_number AS phone, u.father_name AS parent_name
+                   FROM users u WHERE u.id = ANY($1::int[])`, [gone])).rows.map(u => [Number(u.id), u]));
+            const pendingFees = [...owing.entries()].map(([sid, o]) => {
+                const g = goneById.get(Number(sid));
+                const person = who(sid) || (g ? { student_id: Number(g.id), name: g.name, user_id: g.user_id, phone: g.phone, parent_name: g.parent_name, inactive: true } : null);
+                return { ...person, ...o };
+            }).filter(x => x.student_id)
                 .sort((a, b) => b.overdue_amount - a.overdue_amount || b.amount - a.amount);
-            fees.due_students = new Set(inv.filter(i => i.billing_period === period && i.status !== 'paid').map(i => i.student_id)).size;
-            fees.overdue_students = pendingFees.filter(x => x.overdue_amount > 0).length;
+            fees.due_students = dueNow.size;
+            fees.overdue_students = overdueNow.size;
+            fees.older_students = olderOwing.size;
+            fees.total_due = fees.due + fees.older_due;
+            fees.owing_students = pendingFees.length;
 
             // --- Not in a batch -------------------------------------------------
             const courses = (await pool.query('SELECT id, name FROM courses')).rows;

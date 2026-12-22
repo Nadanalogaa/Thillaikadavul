@@ -271,17 +271,78 @@ class FeeRosterRow {
       status == FeeStatus.partlyPaid;
 }
 
+/// A student with unpaid bills in two or more months.
+class FeeArrearsStudent {
+  final int studentId;
+  final String name;
+  final String? userId;
+  final String? phone;
+  final bool inactive;
+  final double amount;
+
+  /// Unpaid months, oldest first, e.g. "October 2026".
+  final List<String> months;
+  final int monthCount;
+  final String? lastPaidAt;
+
+  const FeeArrearsStudent({
+    required this.studentId,
+    required this.name,
+    this.userId,
+    this.phone,
+    this.inactive = false,
+    this.amount = 0,
+    this.months = const [],
+    this.monthCount = 0,
+    this.lastPaidAt,
+  });
+
+  factory FeeArrearsStudent.fromJson(Map<String, dynamic> j) =>
+      FeeArrearsStudent(
+        studentId: _int(j['student_id']),
+        name: _str(j['name']) ?? 'Student',
+        userId: _str(j['user_id']),
+        phone: _str(j['phone']),
+        inactive: j['inactive'] == true,
+        amount: _num(j['amount']),
+        months: j['months'] is List
+            ? (j['months'] as List).map((m) => m.toString()).toList()
+            : const [],
+        monthCount: _int(j['month_count']),
+        lastPaidAt: _str(j['last_paid_at']),
+      );
+
+  /// "Oct, Nov, Dec"
+  String get monthsShort => months.map((m) {
+        final w = m.split(' ').first;
+        return w.length > 3 ? w.substring(0, 3) : w;
+      }).join(', ');
+}
+
+class FeeArrears {
+  final List<FeeArrearsStudent> students;
+  final double amount;
+  const FeeArrears({this.students = const [], this.amount = 0});
+
+  factory FeeArrears.fromJson(Map<String, dynamic> j) => FeeArrears(
+        students: _maps(j['students']).map(FeeArrearsStudent.fromJson).toList(),
+        amount: _num(j['amount']),
+      );
+}
+
 class FeeRoster {
   final String period;
   final String? today;
   final FeeRosterSummary summary;
   final List<FeeRosterRow> rows;
+  final FeeArrears arrears;
 
   const FeeRoster({
     required this.period,
     this.today,
     required this.summary,
     required this.rows,
+    this.arrears = const FeeArrears(),
   });
 
   factory FeeRoster.fromJson(Map<String, dynamic> j) => FeeRoster(
@@ -292,6 +353,9 @@ class FeeRoster {
                 Map<String, dynamic>.from(j['summary'] as Map))
             : const FeeRosterSummary(),
         rows: _maps(j['rows']).map(FeeRosterRow.fromJson).toList(),
+        arrears: j['arrears'] is Map
+            ? FeeArrears.fromJson(Map<String, dynamic>.from(j['arrears'] as Map))
+            : const FeeArrears(),
       );
 }
 

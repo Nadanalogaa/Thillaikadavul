@@ -35,7 +35,8 @@ export interface Insights {
     attendance: { days: number; threshold: number; count: number; students: LowAttendance[] };
     fees: {
         period: string; billed: number; collected: number; due: number; due_students: number; overdue: number; overdue_students: number;
-        verifying: number; verifying_bills: number; older_due: number; older_bills: number; students: Owing[];
+        verifying: number; verifying_bills: number; older_due: number; older_bills: number; older_students?: number;
+        total_due?: number; owing_students?: number; students: Owing[];
     };
     not_in_batch: { count: number; students_count: number; students: NotInBatch[] };
     unmarked: { count: number; classes: UnmarkedClass[] };
@@ -225,7 +226,7 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
                 <Tile icon={Layers} label="Batches" value={data.counts.batches_with_students} hint={`${data.counts.batches} in all`} onClick={() => navigate('/admin/batches')} />
                 <Tile icon={BookOpen} label="Courses" value={courseCount ?? '—'} hint="Add or edit" onClick={() => navigate('/admin/courses')} />
                 <Tile icon={IndianRupee} label="Collected" money value={short(f.collected)} hint={showMoney ? `${f.period.split(' ')[0].slice(0, 3)} · ${collectedPct}% of ${short(f.billed)}` : `${f.period.split(' ')[0].slice(0, 3)} · ${collectedPct}% collected`} tone="good" onClick={() => setOpen('fees')} />
-                <Tile icon={Receipt} label="Outstanding" money value={short(f.due)} hint={`${f.due_students} students`} tone={f.overdue > 0 ? 'bad' : f.due > 0 ? 'warn' : 'good'} onClick={() => setOpen('fees')} />
+                <Tile icon={Receipt} label="Outstanding" money value={short(f.due)} hint={`${f.period.split(' ')[0].slice(0, 3)} · ${f.due_students} students`} tone={f.overdue > 0 ? 'bad' : f.due > 0 ? 'warn' : 'good'} onClick={() => setOpen('fees')} />
             </div>
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
@@ -276,7 +277,7 @@ export const AdminDashboardView: React.FC<{ teacherCount?: number; courseCount?:
             <div>
                 <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Needs attention</h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                    <Tile icon={AlertTriangle} label="Overdue fees" money value={rupees(f.overdue)} hint={f.overdue ? `${f.overdue_students} students past the due date` : 'Nothing overdue'} tone={f.overdue ? 'bad' : 'good'} onClick={() => setOpen('fees')} />
+                    <Tile icon={AlertTriangle} label="Overdue fees" money value={rupees(f.overdue)} hint={f.overdue ? `${f.period.split(' ')[0]} · ${f.overdue_students} students past the due date` : 'Nothing overdue'} tone={f.overdue ? 'bad' : 'good'} onClick={() => setOpen('fees')} />
                     <Tile icon={ImageIcon} label="Screenshots to check" value={f.verifying_bills} hint={f.verifying_bills ? `${rupees(f.verifying)} waiting for approval` : 'All checked'} tone={f.verifying_bills ? 'warn' : 'good'} onClick={() => navigate('/admin/fees')} />
                     <Tile icon={CalendarClock} label="Make-up classes" value={(data.makeups?.owed || 0) + (data.makeups?.scheduled || 0)}
                         hint={data.makeups?.owed ? `${data.makeups.owed} need a date` : data.makeups?.scheduled ? `${data.makeups.scheduled} scheduled` : 'None pending'}
@@ -352,13 +353,20 @@ const FeesSheet: React.FC<{ data: Insights; onClose: () => void }> = ({ data, on
     const f = data.fees;
     const rows = f.students.filter(r => matches(r, q) && (only === 'all' || (only === 'overdue' ? r.overdue_amount > 0 : r.verifying > 0)));
     const total = rows.reduce((t, r) => t + r.amount, 0);
+    const mon = f.period.split(' ')[0];
     return (
-        <Sheet title="Fees" subtitle={`${f.period}: ${rupees(f.collected)} collected of ${rupees(f.billed)} · all unpaid bills below (this month, older months and extra bills)`} onClose={onClose}>
+        <Sheet title="Fees" subtitle={`${f.period}: ${rupees(f.collected)} collected of ${rupees(f.billed)} · every unpaid bill is listed below, this month and earlier months`} onClose={onClose}>
             <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {[['Billed', f.billed], ['Collected', f.collected], ['Outstanding', f.due], ['Overdue', f.overdue]].map(([l, v]) => (
+                {[[`Billed · ${mon}`, f.billed], [`Collected · ${mon}`, f.collected], [`Outstanding · ${mon}`, f.due], ['Earlier months unpaid', f.older_due]].map(([l, v]) => (
                     <div key={l as string} className="rounded-xl bg-gray-50 p-3 dark:bg-gray-700/50"><div className="text-xs text-gray-500">{l}</div><div className="text-lg font-bold text-gray-900 dark:text-white">{rupees(v as number)}</div></div>
                 ))}
             </div>
+            <p className="mb-4 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-900/20 dark:text-amber-200">
+                {f.due > 0
+                    ? <>Of {mon}'s {rupees(f.due)} outstanding, <b>{rupees(f.overdue)}</b> is past its due date ({f.overdue_students} students). </>
+                    : <>{mon} is fully collected. </>}
+                Total to collect, with earlier months: <b>{rupees(f.total_due ?? f.due + f.older_due)}</b> from {f.owing_students ?? f.students.length} students.
+            </p>
             <div className="mb-3 flex flex-wrap items-center gap-2">
                 <Pills value={only} onChange={setOnly} options={[['all', `All ${f.students.length}`], ['overdue', 'Overdue'], ['verifying', 'Screenshot to check']]} />
                 <div className="ml-auto flex items-center gap-2"><Search value={q} onChange={setQ} />

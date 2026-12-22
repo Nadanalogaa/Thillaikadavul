@@ -16,6 +16,7 @@ import '../../../../data/models/fee_roster_model.dart';
 import '../../../../di/injection_container.dart';
 import '../../../widgets/receipt_sheet.dart';
 import 'adjust_bill_sheet.dart';
+import 'arrears_card.dart';
 import 'collect_cash_sheet.dart';
 import 'proof_review_sheet.dart';
 import '../../../../core/utils/admin_role.dart';
@@ -504,6 +505,17 @@ class FeesRosterTabState extends State<FeesRosterTab> {
             child: CustomScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: [
+                if ((_data?.arrears.students ?? const []).isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: ArrearsCard(
+                      arrears: _data!.arrears,
+                      onPick: (st) {
+                        final q = st.userId ?? st.name;
+                        _searchController.text = q;
+                        _changeFilters(() => _search = q);
+                      },
+                    ),
+                  ),
                 SliverToBoxAdapter(child: _periodAndSummary()),
                 SliverPersistentHeader(
                   pinned: true,

@@ -356,14 +356,14 @@ class FeesPanel extends StatelessWidget {
     final chips = <Widget>[
       if (f.overdue > 0)
         InsightChip(
-            'Overdue ${dashRupees(f.overdue, showMoney)} · ${f.overdueStudents}',
+            'Of this, overdue ${dashRupees(f.overdue, showMoney)} · ${f.overdueStudents}',
             color: AppColors.error,
             icon: Icons.warning_amber_rounded),
       if (f.verifyingBills > 0)
         InsightChip('Screenshots to check: ${f.verifyingBills}',
             color: AppColors.info, icon: Icons.image_outlined),
       if (f.olderDue > 0)
-        InsightChip('Older bills ${dashRupees(f.olderDue, showMoney)}',
+        InsightChip('Earlier months ${dashRupees(f.olderDue, showMoney)}',
             color: AppColors.warning, icon: Icons.history),
     ];
     return DashPanel(

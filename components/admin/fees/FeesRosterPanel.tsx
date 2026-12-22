@@ -63,6 +63,7 @@ const FeesRosterPanel: React.FC = () => {
     const [batchId, setBatchId] = useState('');
     const [searchInput, setSearchInput] = useState('');
     const [search, setSearch] = useState('');
+    const [arrearsOpen, setArrearsOpen] = useState(false);
 
     // Data
     const [courses, setCourses] = useState<Course[]>([]);
@@ -328,6 +329,46 @@ const FeesRosterPanel: React.FC = () => {
                     <button type="button" onClick={() => setNotice(null)} aria-label="Dismiss" className="opacity-70 hover:opacity-100">
                         <X className="h-4 w-4" />
                     </button>
+                </div>
+            )}
+
+            {/* Students who keep not paying: unpaid bills in two or more months */}
+            {roster?.arrears && roster.arrears.count > 0 && (
+                <div className={`mt-4 rounded-xl border-2 ${dark ? 'border-red-700 bg-red-900/20' : 'border-red-300 bg-red-50'}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                        <div>
+                            <p className={`text-sm font-bold ${dark ? 'text-red-300' : 'text-red-800'}`}>
+                                Not paid for 2 months or more · {roster.arrears.count} {roster.arrears.count === 1 ? 'student' : 'students'} · {formatRupees(roster.arrears.amount)}
+                            </p>
+                            <p className={`text-xs ${dark ? 'text-red-300/80' : 'text-red-700'}`}>All months together, whichever month is chosen below. Longest unpaid first.</p>
+                        </div>
+                        {roster.arrears.count > 5 && (
+                            <button type="button" onClick={() => setArrearsOpen(v => !v)}
+                                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${dark ? 'bg-red-800 text-white' : 'bg-red-700 text-white'}`}>
+                                {arrearsOpen ? 'Show fewer' : `Show all ${roster.arrears.count}`}
+                            </button>
+                        )}
+                    </div>
+                    <div className={`divide-y ${dark ? 'divide-red-800/60' : 'divide-red-200'}`}>
+                        {(arrearsOpen ? roster.arrears.students : roster.arrears.students.slice(0, 5)).map(a => (
+                            <div key={a.student_id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2">
+                                <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-bold ${a.month_count >= 3 ? 'bg-red-700 text-white' : dark ? 'bg-amber-700 text-white' : 'bg-amber-500 text-white'}`}>
+                                    {a.month_count} months
+                                </span>
+                                <button type="button" onClick={() => setSearchInput(a.user_id || a.name)} className="min-w-0 flex-1 text-left" title="Find in the list below">
+                                    <span className={`block truncate text-sm font-semibold ${strong}`}>
+                                        {a.name}{a.inactive && <span className={`ml-2 text-xs font-normal ${muted}`}>(left)</span>}
+                                    </span>
+                                    <span className={`block truncate text-xs ${muted}`}>
+                                        {[a.user_id, a.months.map(m => m.split(' ')[0].slice(0, 3)).join(', '),
+                                            a.last_paid_at ? `last paid ${new Date(a.last_paid_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}` : 'never paid'].filter(Boolean).join(' · ')}
+                                    </span>
+                                </button>
+                                {a.phone && <a href={`tel:${a.phone}`} className={`text-xs underline ${muted}`}>{a.phone}</a>}
+                                <span className={`text-sm font-bold tabular-nums ${dark ? 'text-red-300' : 'text-red-700'}`}>{formatRupees(a.amount)}</span>
+                            </div>
+                        ))}
+                    </div>
                 </div>
             )}
 

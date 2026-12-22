@@ -544,11 +544,36 @@ export interface FeeRosterSummary {
   counts: Record<FeeRosterStatus, number> & { screenshot?: number };
 }
 
+/** A student with unpaid bills in two or more months. */
+export interface FeeArrearsStudent {
+  student_id: number;
+  name: string;
+  user_id: string | null;
+  phone: string | null;
+  parent_name: string | null;
+  inactive: boolean;
+  amount: number;
+  bills: number;
+  /** Unpaid months, oldest first, e.g. "October 2026". */
+  months: string[];
+  month_count: number;
+  in_a_row: number;
+  oldest_due: string | null;
+  last_paid_at: string | null;
+}
+
+export interface FeeArrears {
+  students: FeeArrearsStudent[];
+  count: number;
+  amount: number;
+}
+
 export interface FeeRoster {
   period: string;
   today: string;
   summary: FeeRosterSummary;
   rows: FeeRosterRow[];
+  arrears?: FeeArrears;
 }
 
 export interface FeeRosterParams {
