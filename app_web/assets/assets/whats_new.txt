@@ -1,6 +1,7 @@
 # What is new in this version. One line per point, shown the first time the
 # app opens after an update and in the "Nadanaloga was updated" notification.
 # Rewrite this for every release. Lines starting with # are ignored.
-Academy announcements at the top of your home screen: new courses, workshops and offers
-Tap an announcement to see the details or to register
-Notifications for announcements now show the picture
+Notices and events can now carry a picture
+Instagram reels that cannot play inside the app now open in Instagram
+Fee figures on the dashboard and the Fees screen now match
+For the academy team: search as you type, unpaid-months list, and more

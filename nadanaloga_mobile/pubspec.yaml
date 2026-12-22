@@ -1,7 +1,7 @@
 name: nadanaloga_mobile
 description: Nadanaloga Fine Arts Academy - Mobile App
 publish_to: 'none'
-version: 1.0.24+26
+version: 1.0.25+27
 
 environment:
   sdk: '>=3.2.0 <4.0.0'
