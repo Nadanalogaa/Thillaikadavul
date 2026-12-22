@@ -254,6 +254,14 @@ class ApiClient {
         queryParameters: {'phone': phone});
   }
 
+  /// Bill this student's course by their grade instead of the batch's fixed
+  /// fee (or back to the batch fee).
+  Future<Response> setStudentFeeBasis(
+      int studentId, int courseId, bool useGradeFee) {
+    return _dio.put(ApiEndpoints.studentFeeBasis(studentId, courseId),
+        data: {'use_grade_fee': useGradeFee});
+  }
+
   Future<Response> getStudentGrades(int studentId) {
     return _dio.get(ApiEndpoints.studentGrades(studentId));
   }

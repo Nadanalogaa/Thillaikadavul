@@ -50,6 +50,15 @@ class StudentGradeModel {
   /// The day this course was added for the student (YYYY-MM-DD).
   final String? startedOn;
 
+  /// The student's batch has its own fixed fee (null = it does not).
+  final double? batchFee;
+
+  /// The grade's own fee, whichever one is billed.
+  final double gradeFee;
+
+  /// Billed by grade although the batch has a fixed fee.
+  final bool useGradeFee;
+
   const StudentGradeModel({
     required this.id,
     this.courseId,
@@ -60,6 +69,9 @@ class StudentGradeModel {
     this.discountPercentage = 0,
     this.netAmount = 0,
     this.startedOn,
+    this.batchFee,
+    this.gradeFee = 0,
+    this.useGradeFee = false,
   });
 
   bool get hasDiscount => discountPercentage > 0;
@@ -74,6 +86,11 @@ class StudentGradeModel {
       gradeId: json['grade_id'] as int?,
       gradeName: json['grade_name'] as String?,
       startedOn: json['started_on'] as String?,
+      batchFee: json['batch_fee'] == null
+          ? null
+          : GradeModel._toDouble(json['batch_fee']),
+      gradeFee: GradeModel._toDouble(json['grade_fee']),
+      useGradeFee: json['use_grade_fee'] == true,
       monthlyFee: fee,
       discountPercentage: pct,
       netAmount: json['net_amount'] != null

@@ -5,7 +5,7 @@ import PersonEditModal from '../../components/admin/PersonEditModal';
 import { useTheme } from '../../contexts/ThemeContext';
 import {
     Person, StudentGrade, GradeOption, Invoice, AttendanceSummary, AttendanceMonth, StudentMakeupRow,
-    getPerson, updatePerson, getChildren, getStudentGrades, setStudentGrade, clearStudentGrade,
+    getPerson, updatePerson, getChildren, getStudentGrades, setStudentGrade, clearStudentGrade, setStudentFeeBasis,
     listGradeOptions, getStudentInvoices, getStudentAttendance, inr, showDate, ageFrom, isPlaceholderEmail,
 } from '../../services/peopleAdminApi';
 import { makeupTime } from '../../components/attendance/MakeupsPanel';
@@ -114,6 +114,18 @@ const StudentProfileViewPage: React.FC<{ studentId: string }> = ({ studentId }) 
             : { title: 'Clear grade?', message: `Clear ${student?.name || 'this student'}'s ${courseName} grade? It will not be billed.`, confirmText: 'Clear grade', danger: true }))) return;
         return run(`g${courseId}`, () => gradeId ? setStudentGrade(id, courseId, Number(gradeId)) : clearStudentGrade(id, courseId),
             gradeId ? `${courseName} grade saved. The fee follows it from this month's bill run.` : `${courseName} grade cleared: it will not be billed.`);
+    };
+
+    const changeFeeBasis = async (courseId: number, courseName: string, useGrade: boolean, gradeFee: number, batchFee: number) => {
+        const who = student?.name || 'this student';
+        if (!(await confirmDialog({
+            title: useGrade ? 'Bill by grade?' : 'Bill the batch fee?',
+            message: useGrade
+                ? `${who} will pay the grade's fee for ${courseName} (${inr(gradeFee)} a month) instead of the batch's fixed fee (${inr(batchFee)}). This month's bill changes too if it is not paid yet. Others in the batch are not affected.`
+                : `${who} will pay the batch's fixed fee for ${courseName} (${inr(batchFee)} a month) like the rest of the batch, instead of the grade's fee (${inr(gradeFee)}). This month's bill changes too if it is not paid yet.`,
+            confirmText: useGrade ? 'Bill by grade' : 'Bill the batch fee', danger: false }))) return;
+        return run(`f${courseId}`, () => setStudentFeeBasis(id, courseId, useGrade),
+            useGrade ? `${courseName} is now billed by grade.` : `${courseName} is now billed at the batch fee.`);
     };
 
     const changeBatch = async (courseName: string, newId: string, oldId: number | null) => {
@@ -251,6 +263,14 @@ const StudentProfileViewPage: React.FC<{ studentId: string }> = ({ studentId }) 
                                                         <div>
                                                             <span className={`font-semibold ${strong}`}>{inr(r.grade.net_amount)}</span>
                                                             {r.grade.discount_percentage > 0 && <div className={`text-xs ${muted}`}>{inr(r.grade.monthly_fee)} − {r.grade.discount_percentage}%</div>}
+                                                            {/* The batch has a fixed fee: this student can be billed by grade instead. */}
+                                                            {r.course && r.grade.batch_fee != null && (
+                                                                <label className={`mt-1 flex w-56 cursor-pointer items-start gap-1.5 text-xs ${muted}`}>
+                                                                    <input type="checkbox" className="mt-0.5" checked={!!r.grade.use_grade_fee} disabled={!!busy}
+                                                                        onChange={e => changeFeeBasis(r.course!.id, r.name, e.target.checked, Number(r.grade.grade_fee || 0), Number(r.grade.batch_fee || 0))} />
+                                                                    <span>Bill by grade ({inr(Number(r.grade.grade_fee || 0))}) instead of the batch fee ({inr(Number(r.grade.batch_fee || 0))})</span>
+                                                                </label>
+                                                            )}
                                                         </div>
                                                     ) : <span className="text-amber-600">—</span>}
                                                 </td>

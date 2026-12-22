@@ -708,7 +708,8 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
             final courseId = courseIdFor(courseName);
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
-              child: ListTile(
+              child: Column(children: [
+              ListTile(
                 leading: CircleAvatar(
                   backgroundColor: (sg != null
                       ? AppColors.primary
@@ -750,10 +751,53 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                         child: const Text('Assign'),
                       ),
               ),
+              // The batch has a fixed fee: this student can pay by grade instead.
+              if (sg != null && sg.batchFee != null && sg.courseId != null)
+                CheckboxListTile(
+                  dense: true,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: sg.useGradeFee,
+                  onChanged: (v) => _changeFeeBasis(user, sg, v == true),
+                  title: Text(
+                    'Bill by grade (₹${sg.gradeFee.toStringAsFixed(0)}) instead of the batch fee (₹${sg.batchFee!.toStringAsFixed(0)})',
+                    style: AppTextStyles.caption,
+                  ),
+                ),
+              ]),
             );
           }),
       ],
     );
+  }
+
+  Future<void> _changeFeeBasis(
+      UserModel student, StudentGradeModel sg, bool useGrade) async {
+    final course = sg.courseName ?? 'this course';
+    final grade = '₹${sg.gradeFee.toStringAsFixed(0)}';
+    final batch = '₹${(sg.batchFee ?? 0).toStringAsFixed(0)}';
+    if (!await AppMessage.confirm(context,
+        title: useGrade ? 'Bill by grade?' : 'Bill the batch fee?',
+        message: useGrade
+            ? "${student.name} will pay the grade's fee for $course ($grade a month) instead of the batch's fixed fee ($batch). This month's bill changes too if it is not paid yet. Others in the batch are not affected."
+            : "${student.name} will pay the batch's fixed fee for $course ($batch a month) like the rest of the batch, instead of the grade's fee ($grade). This month's bill changes too if it is not paid yet.",
+        confirmLabel: useGrade ? 'Bill by grade' : 'Bill the batch fee')) {
+      return;
+    }
+    try {
+      await sl<ApiClient>()
+          .setStudentFeeBasis(student.id, sg.courseId!, useGrade);
+      if (!mounted) return;
+      AppMessage.success(
+          context,
+          useGrade
+              ? '$course is now billed by grade.'
+              : '$course is now billed at the batch fee.');
+      _loadUser();
+    } catch (_) {
+      if (mounted) {
+        AppMessage.error(context, 'Could not change how this course is billed.');
+      }
+    }
   }
 
   void _showAssignGrade(UserModel student,

@@ -102,6 +102,9 @@ export const getChildren = async (parentId: number): Promise<Person[]> =>
 export const getStudentGrades = (id: number): Promise<StudentGrade[]> => get(`/api/students/${id}/grades`);
 export const setStudentGrade = (id: number, courseId: number, gradeId: number) =>
     send(`/api/students/${id}/grades`, 'POST', { course_id: courseId, grade_id: gradeId });
+/** Bill this student's course by their grade instead of their batch's fixed fee (or back). */
+export const setStudentFeeBasis = (id: number, courseId: number, useGradeFee: boolean) =>
+    send(`/api/students/${id}/grades/${courseId}/fee-basis`, 'PUT', { use_grade_fee: useGradeFee });
 export const clearStudentGrade = (id: number, courseId: number) =>
     send(`/api/students/${id}/grades/${courseId}`, 'DELETE');
 

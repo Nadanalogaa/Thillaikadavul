@@ -542,6 +542,9 @@ async function startServer() {
                 // A batch can have its own monthly fee (e.g. an adults' batch at a flat
                 // ₹1,500 whatever the grade); empty = the grade's fee applies.
                 await client.query(`ALTER TABLE batches ADD COLUMN IF NOT EXISTS monthly_fee NUMERIC`);
+                // One student of a fixed-fee batch can be billed by their grade
+                // instead (ticked on their profile); everyone else is untouched.
+                await client.query(`ALTER TABLE student_course_grades ADD COLUMN IF NOT EXISTS use_grade_fee BOOLEAN NOT NULL DEFAULT false`);
                 // Expenses (Admin -> Expenses). Deleting is the super admin's and
                 // only hides the row (is_deleted), so totals can be audited.
                 await client.query(`
@@ -2056,9 +2059,14 @@ async function startServer() {
     };
 
     // A student's monthly fee for a course: the batch's own fee when the
-    // student's batch in that course has one, else the grade's fee.
+    // student's batch in that course has one, else the grade's fee. A student
+    // marked "bill by grade" (scg.use_grade_fee) skips the batch's fee.
+    const RAW_BATCH_FEE_SQL = `(SELECT b.monthly_fee FROM batches b
+        WHERE b.course_id = scg.course_id AND scg.student_id = ANY(b.student_ids) AND b.monthly_fee > 0
+        ORDER BY b.id LIMIT 1)`;
     const BATCH_FEE_SQL = `(SELECT b.monthly_fee FROM batches b
         WHERE b.course_id = scg.course_id AND scg.student_id = ANY(b.student_ids) AND b.monthly_fee > 0
+          AND COALESCE(scg.use_grade_fee, false) = false
         ORDER BY b.id LIMIT 1)`;
     const EFFECTIVE_FEE_SQL = `COALESCE(${BATCH_FEE_SQL}, g.monthly_fee)`;
     // An overseas student (users.billing_currency set, alias su) is billed from the
@@ -7806,7 +7814,10 @@ Please review and approve this registration in the admin panel.`;
             const result = await pool.query(
                 `SELECT scg.id, scg.course_id, c.name AS course_name, scg.grade_id,
                         g.name AS grade_name, ${STUDENT_FEE_SQL} AS monthly_fee, ${STUDENT_CURRENCY_SQL} AS currency,
-                        ${BATCH_FEE_SQL} AS batch_fee,
+                        -- The batch's own fee (whether or not this student pays it), the
+                        -- grade's fee, and which of the two the student is billed.
+                        ${RAW_BATCH_FEE_SQL} AS batch_fee, g.monthly_fee AS grade_fee,
+                        COALESCE(scg.use_grade_fee, false) AS use_grade_fee,
                         -- The day this course was added for the student (its own start date).
                         to_char(scg.created_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS started_on,
                         (SELECT sd.discount_percentage FROM student_discounts sd
@@ -7876,6 +7887,26 @@ Please review and approve this registration in the admin panel.`;
         } catch (error) {
             console.error('Error assigning student grade:', error);
             res.status(500).json({ message: 'Server error assigning student grade.' });
+        }
+    });
+
+    // "Bill by grade instead of the batch fee" for one student's course. This
+    // month's unpaid bill follows straight away; paid and earlier bills stay.
+    app.put('/api/students/:id/grades/:courseId/fee-basis', ensureAdmin, async (req, res) => {
+        try {
+            const { id, courseId } = req.params;
+            const useGrade = req.body && req.body.use_grade_fee === true;
+            const r = await pool.query(
+                `UPDATE student_course_grades SET use_grade_fee = $3, updated_at = NOW()
+                  WHERE student_id = $1 AND course_id = $2 RETURNING *`, [id, courseId, useGrade]);
+            if (!r.rows.length) return res.status(404).json({ message: 'Set a grade for this course first.' });
+            try { await repriceCourseBillForGrade(Number(id), Number(courseId)); }
+            catch (e) { console.error('[Fee basis] re-price failed:', e.message); }
+            console.log(`[Fee basis] student ${id} course ${courseId}: ${useGrade ? 'grade fee' : 'batch fee'} (by ${req.session.user.id})`);
+            res.json(r.rows[0]);
+        } catch (error) {
+            console.error('Error changing fee basis:', error);
+            res.status(500).json({ message: 'Server error changing how this course is billed.' });
         }
     });
 
