@@ -11682,11 +11682,33 @@ Please review and approve this registration in the admin panel.`;
             const group = payable.length > 1 ? uuidv4() : null;
             const { transaction_id, payment_date } = req.body;
             const rows = [];
-            for (const i of payable) {
-                rows.push((await pool.query(
-                    `INSERT INTO invoice_payments (invoice_id, student_id, amount, payment_method, transaction_id, payment_date, proof_url, status, proof_group)
-                     VALUES ($1, $2, $3, 'UPI', $4, $5, $6, 'submitted', $7) RETURNING *`,
-                    [i.id, i.student_id, i.amount, transaction_id || null, payment_date || null, proofUrl, group])).rows[0]);
+            // The bills are locked while the screenshot is stored, so a second
+            // tap (or a second phone) arriving at the same moment cannot put a
+            // second screenshot on the same bill.
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                await client.query('SELECT id FROM invoices WHERE id = ANY($1::int[]) FOR UPDATE', [payable.map(i => i.id)]);
+                const waiting = (await client.query(
+                    `SELECT invoice_id FROM invoice_payments WHERE invoice_id = ANY($1::int[]) AND status = 'submitted' LIMIT 1`,
+                    [payable.map(i => i.id)])).rows[0];
+                if (waiting) {
+                    await client.query('ROLLBACK');
+                    fs.unlink(req.file.path, () => {});
+                    return res.status(409).json({ message: 'We already have your screenshot for this bill. The academy will confirm it soon.' });
+                }
+                for (const i of payable) {
+                    rows.push((await client.query(
+                        `INSERT INTO invoice_payments (invoice_id, student_id, amount, payment_method, transaction_id, payment_date, proof_url, status, proof_group)
+                         VALUES ($1, $2, $3, 'UPI', $4, $5, $6, 'submitted', $7) RETURNING *`,
+                        [i.id, i.student_id, i.amount, transaction_id || null, payment_date || null, proofUrl, group])).rows[0]);
+                }
+                await client.query('COMMIT');
+            } catch (e) {
+                await client.query('ROLLBACK').catch(() => {});
+                throw e;
+            } finally {
+                client.release();
             }
             const total = payable.reduce((s, i) => s + Number(i.amount || 0), 0);
             res.status(201).json({ success: true, payments: rows, total });
@@ -11770,11 +11792,38 @@ Please review and approve this registration in the admin panel.`;
             // Record the proof as 'submitted' (pending verification). The invoice is
             // NOT auto-marked paid — an admin reviews the proof against the bank and
             // approves it (PUT /api/invoice-payments/:id), which then marks it paid.
-            const result = await pool.query(
-                `INSERT INTO invoice_payments (invoice_id, student_id, amount, payment_method, transaction_id, payment_date, proof_url, status)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, 'submitted') RETURNING *`,
-                [id, invoice.student_id, paymentAmount, method, transaction_id || null, payment_date || null, proofUrl]
-            );
+            // One screenshot per bill at a time. Without this a family that sent
+            // it twice (two taps, or from two screens) showed up twice under
+            // "Payments to verify". The bill is locked while we look and store.
+            let result;
+            const client = await pool.connect();
+            try {
+                await client.query('BEGIN');
+                const now = (await client.query('SELECT status FROM invoices WHERE id = $1 FOR UPDATE', [id])).rows[0];
+                const state = String(now?.status || '').toLowerCase();
+                const waiting = (await client.query(
+                    `SELECT 1 FROM invoice_payments WHERE invoice_id = $1 AND status = 'submitted' LIMIT 1`, [id])).rows.length > 0;
+                const refuse = state === 'paid' ? 'This bill is already paid.'
+                    : state === 'waived' ? 'This bill is marked on leave: nothing to pay.'
+                    : waiting ? 'We already have your screenshot for this bill. The academy will confirm it soon.'
+                    : null;
+                if (refuse) {
+                    await client.query('ROLLBACK');
+                    fs.unlink(req.file.path, () => {});
+                    return res.status(409).json({ message: refuse });
+                }
+                result = await client.query(
+                    `INSERT INTO invoice_payments (invoice_id, student_id, amount, payment_method, transaction_id, payment_date, proof_url, status)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, 'submitted') RETURNING *`,
+                    [id, invoice.student_id, paymentAmount, method, transaction_id || null, payment_date || null, proofUrl]
+                );
+                await client.query('COMMIT');
+            } catch (e) {
+                await client.query('ROLLBACK').catch(() => {});
+                throw e;
+            } finally {
+                client.release();
+            }
 
             console.log(`[InvoicePayment] Proof submitted for invoice #${id}, awaiting admin verification`);
 
