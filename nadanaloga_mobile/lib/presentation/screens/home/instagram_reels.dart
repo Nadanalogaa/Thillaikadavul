@@ -100,8 +100,19 @@ Future<void> _open(BuildContext context, String url) async {
 }
 
 void _play(BuildContext context, InstagramFeed feed, int index) {
+  final tapped = feed.reels[index];
+  // Instagram does not hand out the video of some reels (those with licensed
+  // music, mostly): they open in Instagram itself, and the player swipes
+  // through the ones that can play here.
+  if (tapped.videoUrl == null) {
+    _open(context, tapped.permalink);
+    return;
+  }
+  final playable = feed.reels.where((r) => r.videoUrl != null).toList();
   Navigator.of(context).push(MaterialPageRoute(
-    builder: (_) => InstagramReelPlayerScreen(feed: feed, initialIndex: index),
+    builder: (_) => InstagramReelPlayerScreen(
+        feed: InstagramFeed(reels: playable, profileUrl: feed.profileUrl),
+        initialIndex: playable.indexOf(tapped)),
   ));
 }
 

@@ -7353,14 +7353,64 @@ Please review and approve this registration in the admin panel.`;
         return instagramStatus;
     };
 
-    const reelRow = (r) => ({
+    // Instagram's video addresses are signed and stop working after a while,
+    // so the app is never given one directly: it gets our own link, which
+    // hands over a fresh address each time (see /api/instagram/video/:id).
+    // The link is absolute because the phone's video player needs a full one.
+    const reelVideoLink = (req, id) => {
+        const host = String((req && req.get && req.get('host')) || '');
+        const origin = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host)
+            ? `${req.protocol}://${host}`
+            : String(process.env.PUBLIC_SITE_URL || 'https://nadanaloga.com').replace(/\/+$/, '');
+        return `${origin}/api/instagram/video/${encodeURIComponent(id)}`;
+    };
+    const reelRow = (r, req) => ({
         id: r.id,
         caption: r.caption ? String(r.caption).replace(/\s+/g, ' ').trim().slice(0, 160) : '',
         permalink: r.permalink,
         posted_at: r.posted_at,
         thumb_url: r.has_thumb ? `/api/instagram/thumb/${encodeURIComponent(r.id)}` : null,
-        video_url: r.video_url || null,
+        // null = Instagram does not give this reel's video (licensed music).
+        video_url: r.video_url ? reelVideoLink(req, r.id) : null,
         hidden: r.hidden === true,
+    });
+
+    // When the signed address in a stored video_url stops working (its "oe"
+    // parameter is the expiry, in hex seconds). Unknown = treat as short-lived.
+    const reelUrlGoodUntil = (url, fetchedAt) => {
+        const m = /[?&]oe=([0-9A-Fa-f]{6,12})(?:&|$)/.exec(String(url || ''));
+        if (m) return parseInt(m[1], 16) * 1000;
+        return (fetchedAt ? new Date(fetchedAt).getTime() : 0) + 6 * 3600 * 1000;
+    };
+
+    // Plays a reel: sends the player on to Instagram's video file, asking
+    // Instagram for a fresh address first when the stored one is about to expire.
+    app.get('/api/instagram/video/:id', async (req, res) => {
+        try {
+            const id = String(req.params.id);
+            const row = (await pool.query('SELECT video_url, fetched_at, hidden FROM instagram_media WHERE id = $1', [id])).rows[0];
+            if (!row) return res.status(404).end();
+            let url = row.video_url || null;
+            const token = String(process.env.INSTAGRAM_ACCESS_TOKEN || '').trim();
+            if (token && (!url || reelUrlGoodUntil(url, row.fetched_at) - Date.now() < 2 * 3600 * 1000)) {
+                try {
+                    const r = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(id)}?fields=media_type,media_url&access_token=${encodeURIComponent(token)}`);
+                    const j = await r.json().catch(() => ({}));
+                    if (r.ok && !j.error) {
+                        url = j.media_type === 'VIDEO' ? (j.media_url || null) : null;
+                        await pool.query('UPDATE instagram_media SET video_url = $2, fetched_at = NOW() WHERE id = $1', [id, url]);
+                    } else {
+                        console.error('[Instagram] fresh video address refused:', (j.error && j.error.message) || r.status);
+                    }
+                } catch (e) { console.error('[Instagram] fresh video address failed:', e.message); }
+            }
+            if (!url) return res.status(404).end();
+            res.set('Cache-Control', 'no-store');
+            res.redirect(302, url);
+        } catch (error) {
+            console.error('Error opening reel video:', error);
+            res.status(500).end();
+        }
     });
 
     // Families' app: the visible reels, newest first. Public Instagram content,
@@ -7374,7 +7424,7 @@ Please review and approve this registration in the admin panel.`;
                 `SELECT id, caption, permalink, posted_at, hidden, video_url, thumb IS NOT NULL AS has_thumb FROM instagram_media
                   WHERE hidden = false ORDER BY posted_at DESC NULLS LAST LIMIT $1`, [limit])).rows;
             res.set('Cache-Control', 'public, max-age=300');
-            res.json({ enabled: true, profile_url: INSTAGRAM_PROFILE_URL, reels: rows.map(reelRow) });
+            res.json({ enabled: true, profile_url: INSTAGRAM_PROFILE_URL, reels: rows.map(r => reelRow(r, req)) });
         } catch (error) {
             console.error('Error reading reels:', error);
             res.json({ enabled: false, profile_url: INSTAGRAM_PROFILE_URL, reels: [] });
@@ -7406,7 +7456,7 @@ Please review and approve this registration in the admin panel.`;
                 token_configured: !!String(process.env.INSTAGRAM_ACCESS_TOKEN || '').trim(),
                 profile_url: INSTAGRAM_PROFILE_URL,
                 status: instagramStatus,
-                reels: rows.map(reelRow),
+                reels: rows.map(r => reelRow(r, req)),
             });
         } catch (error) {
             console.error('Error reading Instagram admin view:', error);
