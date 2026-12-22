@@ -12,6 +12,9 @@ import '../../../widgets/empty_state_widget.dart';
 import 'demo_share.dart';
 import 'demo_whatsapp.dart';
 import '../../../widgets/app_message.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../core/utils/admin_role.dart';
+import '../../../../di/injection_container.dart';
 
 class DemoListScreen extends StatefulWidget {
   const DemoListScreen({super.key});
@@ -79,6 +82,32 @@ class _DemoListScreenState extends State<DemoListScreen> {
     if (mounted) bloc.add(LoadDemoBookings());
   }
 
+  Future<void> _deleteAll() async {
+    final n = _bookings.length;
+    if (!await AppMessage.confirm(context,
+        title: 'Delete all $n demo bookings?',
+        message:
+            'Every demo booking ($n), whatever its status, will be deleted. This cannot be undone.',
+        confirmLabel: 'Delete all',
+        danger: true)) {
+      return;
+    }
+    if (!mounted) return;
+    final bloc = context.read<DemoBookingBloc>();
+    try {
+      final r = await sl<ApiClient>().deleteAllDemoBookings();
+      final deleted = r.data is Map ? (r.data as Map)['deleted'] : null;
+      if (mounted) {
+        AppMessage.success(context, '${deleted ?? n} demo bookings deleted');
+      }
+    } catch (_) {
+      if (mounted) {
+        AppMessage.error(context, 'Could not delete the demo bookings.');
+      }
+    }
+    bloc.add(LoadDemoBookings());
+  }
+
   PreferredSizeWidget _appBar() {
     if (!_selecting) {
       return AppBar(
@@ -94,6 +123,12 @@ class _DemoListScreenState extends State<DemoListScreen> {
               icon: const Icon(Icons.share),
               onPressed: () => showDemoShareSheet(context, _bookings),
             ),
+            if (isSuperAdminOf(context))
+              IconButton(
+                tooltip: 'Delete all',
+                icon: const Icon(Icons.delete_sweep_outlined),
+                onPressed: _deleteAll,
+              ),
           ],
         ],
       );

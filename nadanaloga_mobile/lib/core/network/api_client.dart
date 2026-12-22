@@ -189,6 +189,11 @@ class ApiClient {
     return _dio.delete(ApiEndpoints.userById(id));
   }
 
+  /// Super admin: empty the trash (people with payments on record are kept).
+  Future<Response> emptyTrash() {
+    return _dio.delete(ApiEndpoints.trashedUsers);
+  }
+
   Future<Response> getTrashedUsers() {
     return _dio.get(ApiEndpoints.trashedUsers);
   }
@@ -1098,6 +1103,11 @@ class ApiClient {
   }
 
   // --- Demo Bookings API ---
+
+  /// Super admin: delete every demo booking.
+  Future<Response> deleteAllDemoBookings() {
+    return _dio.delete(ApiEndpoints.demoBookings);
+  }
 
   Future<Response> getDemoBookings() {
     return _dio.get(ApiEndpoints.demoBookings);

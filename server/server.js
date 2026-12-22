@@ -4995,10 +4995,12 @@ Please review and approve this registration in the admin panel.`;
     });
 
     // Permanently delete user
-    app.delete('/api/users/:id/permanent', ensureSuperAdmin, async (req, res) => {
+    // Removes a user for good, with everything that hangs on them. Returns
+    // false when there is no such user. Their bills go too (and with the
+    // bills, the payments recorded against them).
+    const permanentlyDeleteUser = async (id) => {
         const client = await pool.connect();
         try {
-            const { id } = req.params;
             await client.query('BEGIN');
 
             // Helper: use SAVEPOINT so a failed query doesn't abort the transaction
@@ -5039,17 +5041,53 @@ Please review and approve this registration in the admin panel.`;
             const result = await client.query('DELETE FROM users WHERE id = $1 RETURNING id', [id]);
             if (result.rows.length === 0) {
                 await client.query('ROLLBACK');
-                return res.status(404).json({ message: 'User not found' });
+                return false;
             }
-
             await client.query('COMMIT');
-            res.json({ message: 'User permanently deleted' });
+            return true;
         } catch (error) {
-            await client.query('ROLLBACK');
-            console.error('Error permanently deleting user:', error);
-            res.status(500).json({ message: 'Server error permanently deleting user.', error: error.message });
+            await client.query('ROLLBACK').catch(() => {});
+            throw error;
         } finally {
             client.release();
+        }
+    };
+
+    app.delete('/api/users/:id/permanent', ensureSuperAdmin, async (req, res) => {
+        try {
+            if (!(await permanentlyDeleteUser(req.params.id))) return res.status(404).json({ message: 'User not found' });
+            res.json({ message: 'User permanently deleted' });
+        } catch (error) {
+            console.error('Error permanently deleting user:', error);
+            res.status(500).json({ message: 'Server error permanently deleting user.', error: error.message });
+        }
+    });
+
+    // Trash -> Delete all (super admin). Everything in the trash goes for
+    // good, EXCEPT anyone with a payment on record: deleting them would also
+    // delete their receipts and lower the money already counted as collected,
+    // so those are kept and can only be deleted one at a time, knowingly.
+    app.delete('/api/users/trashed/all', ensureSuperAdmin, async (req, res) => {
+        try {
+            const trashed = (await pool.query(
+                `SELECT u.id,
+                        EXISTS (SELECT 1 FROM invoice_payments p JOIN invoices i ON i.id = p.invoice_id
+                                 WHERE i.student_id = u.id AND p.status = 'approved') AS has_payments
+                   FROM users u WHERE u.is_deleted = true
+                    AND COALESCE(u.is_super_admin, false) = false
+                  ORDER BY u.parent_id NULLS LAST, u.id`)).rows;
+            let deleted = 0, failed = 0;
+            const kept = trashed.filter(u => u.has_payments).length;
+            for (const u of trashed) {
+                if (u.has_payments) continue;
+                try { if (await permanentlyDeleteUser(u.id)) deleted++; }
+                catch (e) { failed++; console.error(`[Trash] could not delete ${u.id}:`, e.message); }
+            }
+            console.log(`[Trash] delete all by ${req.session.user.id}: ${deleted} deleted, ${kept} kept (payments), ${failed} failed`);
+            res.json({ deleted, kept_with_payments: kept, failed });
+        } catch (error) {
+            console.error('Error emptying trash:', error);
+            res.status(500).json({ message: 'Server error emptying the trash.' });
         }
     });
 
@@ -10442,6 +10480,18 @@ Please review and approve this registration in the admin panel.`;
         } catch (error) {
             console.error('Error recording WhatsApp send:', error);
             res.status(500).json({ message: 'Server error recording WhatsApp send.' });
+        }
+    });
+
+    // Demo bookings -> Delete all (super admin).
+    app.delete('/api/demo-bookings', ensureSuperAdmin, async (req, res) => {
+        try {
+            const r = await pool.query('DELETE FROM demo_bookings RETURNING id');
+            console.log(`[Demo] delete all by ${req.session.user.id}: ${r.rowCount} bookings`);
+            res.json({ deleted: r.rowCount });
+        } catch (error) {
+            console.error('Error deleting all demo bookings:', error);
+            res.status(500).json({ message: 'Server error deleting demo bookings.' });
         }
     });
 

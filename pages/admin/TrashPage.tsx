@@ -1,7 +1,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import type { User } from '../../types';
-import { getTrashedUsers, restoreUser, deleteUserPermanently } from '../../api';
+import { getTrashedUsers, restoreUser, deleteUserPermanently, emptyTrash } from '../../api';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
 import AdminLayout from '../../components/admin/AdminLayout';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -32,6 +32,24 @@ const TrashPage: React.FC = () => {
     useEffect(() => {
         fetchData();
     }, [fetchData]);
+
+    const handleDeleteAll = async () => {
+        const n = trashedUsers.length;
+        if (!(await confirmDialog({
+            title: `Delete all ${n} permanently?`,
+            message: `Everything in the trash (${n} record${n === 1 ? '' : 's'}) will be permanently deleted, with their bills and attendance. This CANNOT be undone. Anyone with a payment on record is kept, so money already collected stays in your accounts.`,
+            confirmText: 'Delete all permanently',
+        }))) return;
+        try {
+            const r = await emptyTrash();
+            await fetchData();
+            const kept = r.kept_with_payments ? ` ${r.kept_with_payments} kept because they have payments on record.` : '';
+            const failed = r.failed ? ` ${r.failed} could not be deleted.` : '';
+            toast.success(`${r.deleted} deleted permanently.${kept}${failed}`);
+        } catch (err) {
+            toastError(err, 'Could not empty the trash.');
+        }
+    };
 
     const handleRestore = async (userId: string) => {
         const name = trashedUsers.find(u => u.id === userId)?.name || 'This user';
@@ -74,6 +92,13 @@ const TrashPage: React.FC = () => {
                 subtitle={canDelete ? "Manage deleted records. You can restore them or delete them permanently." : `Manage deleted records. You can restore them. ${SUPER_ADMIN_ONLY}`}
             />
 
+                    {canDelete && !isLoading && trashedUsers.length > 0 && (
+                        <div className="mt-4 flex justify-end">
+                            <button onClick={handleDeleteAll} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
+                                Delete all ({trashedUsers.length})
+                            </button>
+                        </div>
+                    )}
                     {isLoading && <p className="text-center text-gray-500 py-8">Loading trashed items...</p>}
                     {error && <p className="text-center text-red-500 bg-red-100 p-3 rounded-md mt-6">{error}</p>}
 

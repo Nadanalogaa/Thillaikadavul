@@ -14,6 +14,7 @@ import '../../../widgets/confirm_dialog.dart';
 import 'demo_share.dart';
 import 'demo_whatsapp.dart';
 import '../../../widgets/app_message.dart';
+import '../../../../core/utils/admin_role.dart';
 
 class DemoDetailScreen extends StatefulWidget {
   final int bookingId;
@@ -32,6 +33,26 @@ class _DemoDetailScreenState extends State<DemoDetailScreen> {
   void initState() {
     super.initState();
     _loadData();
+  }
+
+  Future<void> _delete() async {
+    final who = _booking?.studentName ?? _booking?.parentName ?? 'this booking';
+    if (!await AppMessage.confirm(context,
+        title: 'Delete demo booking?',
+        message:
+            'The demo booking for $who will be deleted. This cannot be undone.',
+        confirmLabel: 'Delete',
+        danger: true)) {
+      return;
+    }
+    try {
+      await sl<ApiClient>().deleteDemoBooking(widget.bookingId);
+      if (!mounted) return;
+      AppMessage.success(context, 'Demo booking deleted');
+      context.pop();
+    } catch (_) {
+      if (mounted) AppMessage.error(context, 'Could not delete the booking.');
+    }
   }
 
   Future<void> _loadData() async {
@@ -197,6 +218,12 @@ class _DemoDetailScreenState extends State<DemoDetailScreen> {
                 tooltip: 'Share',
                 icon: const Icon(Icons.share),
                 onPressed: () => showDemoShareSheet(context, [_booking!]),
+              ),
+            if (_booking != null && isSuperAdminOf(context))
+              IconButton(
+                tooltip: 'Delete',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: _delete,
               ),
           ],
         ),

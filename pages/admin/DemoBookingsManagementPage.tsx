@@ -14,7 +14,7 @@ import {
   CheckSquare
 } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
-import { getDemoBookings, updateDemoBookingStatus, deleteDemoBooking, getDemoBookingStats, markDemoWhatsAppSent } from '../../api';
+import { getDemoBookings, updateDemoBookingStatus, deleteDemoBooking, deleteAllDemoBookings, getDemoBookingStats, markDemoWhatsAppSent } from '../../api';
 import { whatsAppNumber, ackMessage, confirmMessage, openWhatsApp, formatDemoDate, formatDemoTime } from '../../utils/demoWhatsApp';
 import type { DemoBooking } from '../../types';
 import AdminPageHeader from '../../components/admin/AdminPageHeader';
@@ -141,6 +141,23 @@ const DemoBookingsManagementPage: React.FC = () => {
       toast.success(`Demo booking for ${who} marked ${newStatus}`);
     } catch (err) {
       toastError(err, 'Failed to update booking status');
+    }
+  };
+
+  const handleDeleteAll = async () => {
+    const n = bookings.length;
+    if (!(await confirmDialog({
+      title: `Delete all ${n} demo bookings?`,
+      message: `Every demo booking (${n}), whatever its status, will be deleted. This cannot be undone.`,
+      confirmText: 'Delete all',
+    }))) return;
+    try {
+      const deleted = await deleteAllDemoBookings();
+      setBookings([]);
+      await fetchStats();
+      toast.success(`${deleted} demo booking${deleted === 1 ? '' : 's'} deleted`);
+    } catch (err) {
+      toastError(err, 'Could not delete the demo bookings.');
     }
   };
 
@@ -284,6 +301,14 @@ const DemoBookingsManagementPage: React.FC = () => {
         title="Demo Bookings"
         subtitle="Manage demo class booking requests"
       />
+
+          {canDelete && bookings.length > 0 && (
+            <div className="mb-4 flex justify-end">
+              <button onClick={handleDeleteAll} className="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700">
+                Delete all ({bookings.length})
+              </button>
+            </div>
+          )}
 
           {error && (
             <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg">

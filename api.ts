@@ -4298,6 +4298,22 @@ export const markDemoWhatsAppSent = async (
   return mapDemoBooking(await response.json());
 };
 
+/** Super admin: delete every demo booking. Returns how many went. */
+export const deleteAllDemoBookings = async (): Promise<number> => {
+  const res = await fetch('/api/demo-bookings', { method: 'DELETE', credentials: 'include' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'Could not delete the demo bookings.');
+  return Number(data.deleted || 0);
+};
+
+/** Super admin: empty the trash. People with payments on record are kept. */
+export const emptyTrash = async (): Promise<{ deleted: number; kept_with_payments: number; failed: number }> => {
+  const res = await fetch('/api/users/trashed/all', { method: 'DELETE', credentials: 'include' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.message || 'Could not empty the trash.');
+  return data;
+};
+
 export const deleteDemoBooking = async (bookingId: string): Promise<void> => {
   const response = await fetch(`/api/demo-bookings/${bookingId}`, {
     method: 'DELETE',

@@ -10,15 +10,61 @@ import '../../../widgets/app_message.dart';
 import '../../../widgets/confirm_dialog.dart';
 import '../../../widgets/empty_state_widget.dart';
 import '../../../../core/utils/admin_role.dart';
+import '../../../../core/network/api_client.dart';
+import '../../../../di/injection_container.dart';
 
 class TrashScreen extends StatelessWidget {
   const TrashScreen({super.key});
+
+  Future<void> _deleteAll(BuildContext context, int n) async {
+    if (!await AppMessage.confirm(context,
+        title: 'Delete all $n permanently?',
+        message:
+            'Everything in the trash ($n) will be permanently deleted, with their bills and attendance. This CANNOT be undone. Anyone with a payment on record is kept, so money already collected stays in your accounts.',
+        confirmLabel: 'Delete all permanently',
+        danger: true)) {
+      return;
+    }
+    if (!context.mounted) return;
+    final bloc = context.read<TrashBloc>();
+    try {
+      final r = await sl<ApiClient>().emptyTrash();
+      final d = r.data is Map ? r.data as Map : const {};
+      final kept = (d['kept_with_payments'] ?? 0) as num;
+      if (context.mounted) {
+        AppMessage.success(
+            context,
+            '${d['deleted'] ?? 0} deleted permanently.'
+            '${kept > 0 ? ' $kept kept because they have payments on record.' : ''}');
+      }
+    } catch (_) {
+      if (context.mounted) {
+        AppMessage.error(context, 'Could not empty the trash.');
+      }
+    }
+    bloc.add(LoadTrashedUsers());
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Trash'),
+        actions: [
+          if (isSuperAdminOf(context))
+            BlocBuilder<TrashBloc, TrashState>(
+              builder: (context, state) {
+                final n = state is TrashedUsersLoaded ? state.users.length : 0;
+                if (n == 0) return const SizedBox.shrink();
+                return TextButton.icon(
+                  onPressed: () => _deleteAll(context, n),
+                  icon: const Icon(Icons.delete_forever, color: AppColors.error),
+                  label: const Text('Delete all',
+                      style: TextStyle(color: AppColors.error)),
+                );
+              },
+            ),
+        ],
       ),
       body: BlocConsumer<TrashBloc, TrashState>(
         listener: (context, state) {
